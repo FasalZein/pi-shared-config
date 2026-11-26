@@ -17,9 +17,20 @@ export const MODEL_VISIBLE_SKILLS: readonly string[] = [
 	"research",
 	"agentsmd",
 	"msw",
+	"wiki",
 ];
 
-const VISIBLE = new Set(MODEL_VISIBLE_SKILLS);
+// PI_VISIBLE_SKILLS replaces the curated set for one process: a comma list, or
+// "none" for an empty catalog. An agent sets it in its env block when it loads
+// every skill so the owner can invoke any of them by command, but the model
+// should not pick skills from a catalog (the design agent, 2026-11-03).
+function visibleSkills(raw: string | undefined): Set<string> {
+	if (raw === undefined) return new Set(MODEL_VISIBLE_SKILLS);
+	if (raw.trim() === "none") return new Set();
+	return new Set(raw.split(",").map((name) => name.trim()).filter(Boolean));
+}
+
+const VISIBLE = visibleSkills(process.env.PI_VISIBLE_SKILLS);
 
 // A child that pi-subagents launched with an explicit skill list already has a
 // curated catalog (--no-skills, plus one --skill per allowed skill). Gating it
@@ -33,13 +44,6 @@ function hasExplicitSkillList(argv: readonly string[]): boolean {
 	);
 }
 
-// This extension gates the ambient skill catalog and nothing else.
-//
-// It deliberately leaves the <subagent-roster> and <subagent-rules> blocks
-// untouched. An earlier version compacted each roster entry onto one line. That
-// saved about 117 tokens and merged default_model, models, and the lifecycle
-// fields into one sentence, which made model selection harder to read. Routing
-// accuracy is worth more than those tokens.
 type RequestMessages = ContextWithSystemEvent["messages"];
 type RequestMessage = RequestMessages[number];
 

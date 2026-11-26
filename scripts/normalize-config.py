@@ -11,20 +11,41 @@ ROOT = Path(__file__).resolve().parent.parent
 
 manifest = json.loads((ROOT / "extension-manifest.json").read_text())
 PACKAGES = manifest["packages"]
+# A git package may pin a ref after "@" (git:github.com/owner/repo@branch); the name is the repository.
 PACKAGE_BY_NAME = {
-    package.removeprefix("git:github.com/").removeprefix("npm:"): package for package in PACKAGES
+    package.removeprefix("npm:")
+    if package.startswith("npm:")
+    else package.removeprefix("git:github.com/").split("@", 1)[0]: package
+    for package in PACKAGES
 }
-PACKAGE_BY_NAME["eko24ive/pi-ask"] = PACKAGE_BY_NAME["@eko24ive/pi-ask"]
+# Packages that the owner's forks replace.
+PACKAGE_BY_NAME["edxeth/pi-subagents"] = PACKAGE_BY_NAME["FasalZein/pi-subagents"]
+PACKAGE_BY_NAME["@eko24ive/pi-ask"] = PACKAGE_BY_NAME["FasalZein/pi-ask"]
+PACKAGE_BY_NAME["eko24ive/pi-ask"] = PACKAGE_BY_NAME["FasalZein/pi-ask"]
+# Live agents load these packages from local checkouts; the portable copy names the git package.
+LOCAL_CHECKOUT_PACKAGES = {
+    "pi-subagents": PACKAGE_BY_NAME["FasalZein/pi-subagents"],
+    "pi-ask": PACKAGE_BY_NAME["FasalZein/pi-ask"],
+    "pi-markdown-blocks": PACKAGE_BY_NAME["FasalZein/pi-markdown-blocks"],
+    "pi-emphasis": PACKAGE_BY_NAME["FasalZein/pi-emphasis-dev"],
+}
 LOCAL_EXTENSIONS = {
     "~/.pi/agent/extensions/pi-tps.ts",
     "~/.pi/agent/extensions/skill-gate.ts",
     "~/.pi/agent/extensions/env-wrap/index.ts",
+    "~/.pi/agent/extensions/base64-scrub.ts",
+    "~/.pi/agent/extensions/pi-docs-hint.ts",
+    "~/.pi/agent/extensions/ts-gate.ts",
+    "~/.pi/agent/extensions/morph-indicator.ts",
+    "builtin:codemode",
 }
 REMOVED_TOOLS = {"lsp", "ast_grep_search", "fold"}
 # Skills that the live setup installs from a local checkout. Record the portable GitHub origin instead.
 PORTABLE_SKILL_SOURCES = {
     "design-craft": "FasalZein/design-skills",
     "design-qa": "FasalZein/design-skills",
+    "laws-of-ux": "FasalZein/design-skills",
+    "build-design-library": "FasalZein/design-skills",
 }
 
 
@@ -32,6 +53,8 @@ def canonical_extension(value: str) -> str | None:
     value = value.strip()
     if value in LOCAL_EXTENSIONS:
         return value
+    if value.startswith(("~/", "/")):
+        return LOCAL_CHECKOUT_PACKAGES.get(value.rstrip("/").rsplit("/", 1)[-1])
     if value.startswith("git:github.com/"):
         name = value.removeprefix("git:github.com/").split("@", 1)[0]
         return PACKAGE_BY_NAME.get(name)
@@ -47,6 +70,9 @@ def canonical_extension(value: str) -> str | None:
 
 # Lines of the live AGENTS.md that describe this Mac or tools the repository does not ship.
 HOST_ONLY_AGENTS_LINES = (
+    "- 1Password:",
+    "- Missing CLI tool:",
+    "Verified code:",
     "- Browser: `agent-browser` runs Lightpanda",
     "- Shell on this Mac:",
     "- `heavy` starts a job",
@@ -66,25 +92,42 @@ def normalize_agents_md() -> None:
     path = ROOT / "AGENTS.md"
     lines = path.read_text().splitlines(keepends=True)
     kept = [line for line in lines if not line.startswith(HOST_ONLY_AGENTS_LINES)]
-    path.write_text(remove_host_details("".join(kept)))
+    text = "".join(kept).replace("\n## This Mac\n", "\n## Environment\n")
+    path.write_text(remove_host_details(text))
 
 
 def normalize_settings() -> None:
     path = ROOT / "settings.json"
     data = json.loads(path.read_text())
-    data["enabledModels"] = [model for model in data.get("enabledModels", []) if model_allowed(model)]
+    enabled = [canonical_agent_model(model) for model in data.get("enabledModels", [])]
+    data["enabledModels"] = [model for model in dict.fromkeys(enabled) if model_allowed(model)]
+    if "defaultProvider" in data and "defaultModel" in data:
+        default = canonical_agent_model(f"{data['defaultProvider']}/{data['defaultModel']}")
+        if not model_allowed(default):
+            raise SystemExit(f"no Claude, GPT, or grok-cli replacement specified for settings.json default model: {default}")
+        data["defaultProvider"], data["defaultModel"] = default.rsplit("/", 1)
     data["packages"] = PACKAGES
     data["extensions"] = []
     data.pop("lsp", None)
+    # Pi state that records the live package sources, including local checkout paths.
+    data.pop("extensionChangelogVersions", None)
     path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def normalize_trust() -> None:
+    """Trusted folders are paths on the owner's machine; a restored machine starts with none of them."""
+    path = ROOT / "trust.json"
+    data = json.loads(path.read_text())
+    kept = {folder: value for folder, value in data.items() if not folder.startswith(("/", "~"))}
+    path.write_text(json.dumps(kept, indent=2) + "\n")
 
 
 def normalize_skill_lock() -> None:
     path = ROOT / "skills" / ".skill-lock.json"
     data = json.loads(path.read_text())
     for name, source in PORTABLE_SKILL_SOURCES.items():
-        entry = data["skills"][name]
-        if entry["sourceType"] != "local":
+        entry = data["skills"].get(name)
+        if entry is None or entry["sourceType"] != "local":
             continue
         entry["source"] = source
         entry["sourceType"] = "github"
@@ -136,14 +179,21 @@ def normalize_tools_line(line: str) -> str:
     return "tools: " + ",".join(tool for tool in tools if tool not in REMOVED_TOOLS)
 
 
+# Personal proxy providers whose Claude routes map to the retained anthropic provider.
+CLAUDE_PROXY_PROVIDERS = {"cpa"}
+
+
 def canonical_agent_model(value: str) -> str:
-    """Move a GPT route from any provider (for example a local proxy) to openai-codex."""
+    """Move a GPT route from any provider (for example a local proxy) to openai-codex,
+    and a Claude route from a personal proxy to anthropic."""
     route, separator, thinking = value.partition(":")
     if "/" not in route:
         return value
     provider, model_id = route.rsplit("/", 1)
     if model_id.startswith("gpt-"):
         provider = "openai-codex"
+    elif model_id.startswith("claude-") and provider in CLAUDE_PROXY_PROVIDERS:
+        provider = "anthropic"
     normalized = f"{provider}/{model_id}"
     return f"{normalized}:{thinking}" if separator else normalized
 
@@ -242,6 +292,7 @@ def normalize_agents() -> None:
 
 
 normalize_settings()
+normalize_trust()
 normalize_agents_md()
 normalize_agent_scripts()
 normalize_skill_lock()

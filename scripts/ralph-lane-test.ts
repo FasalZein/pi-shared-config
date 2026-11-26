@@ -137,13 +137,12 @@ test("wt duplicate check: a second lane for the same issue number is refused", (
 	assert.equal(h.worktrees().length, 2);
 });
 
-test("bundle checks: missing check, pre-checked item, gate without heavy, tracked .ralph", (t) => {
+test("bundle checks: missing check, pre-checked item, tracked .ralph", (t) => {
 	const h = setup();
 	t.after(h.cleanup);
 	const cases: [string, RegExp][] = [
 		[fill("400-x", ["- [ ] #401 No check here"]), /items without '\| check:/],
 		[fill("400-x", ["- [x] #401 Done | check: ok", ...THREE]), /checked items/],
-		[fill("400-x", THREE, undefined, ["tests: npm test"]), /gates must run through heavy/],
 		[fill("400-x", THREE, "two"), /must be a whole number/],
 	];
 	for (const [text, err] of cases) {

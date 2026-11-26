@@ -14,6 +14,7 @@ const VISIBLE_SKILLS = [
 	"research",
 	"agentsmd",
 	"msw",
+	"wiki",
 ] as const;
 
 const HIDDEN_SKILL = "writing-for-agents";

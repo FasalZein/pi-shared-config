@@ -10,6 +10,7 @@ SKILL_STORE_DIR="${SKILL_STORE_DIR:-$SOURCE_HOME/.agents}"
 
 ROOT_FILES=(
   AGENTS.md
+  APPEND_SYSTEM.md
   settings.json
   models.json
   keybindings.json
@@ -21,8 +22,19 @@ ROOT_FILES=(
 )
 SYNC_DIRS=(templates themes oxlint)
 LIVE_AGENTS=(architect cleaner design-builder design github hardener researcher reviewer scout worker)
-# Worktree tools that setup.sh installs into ~/.pi/agent/bin.
-BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane lib/worktree-procs.sh)
+# Tools that setup.sh installs into ~/.pi/agent/bin.
+# wt land calls issue-update through lib/run-bounded, so both ship with it.
+BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane pibg heavy review-lint issue-update
+  lib/worktree-procs.sh lib/run-bounded lib/issue-update.sh)
+# Local skill directories (not links) that agents name or inject.
+VENDORED_SKILLS=(msw browser-checks build-rules data-plane agentsmd)
+# Live docs that shipped agents read by path (~/.pi/agent/docs/...). docs/workflow.md stays curated.
+DOC_FILES=(GLOSSARY.md agent-docs-review.md break-review.md crap-pipelines.md data-audit-review.md
+  mutation-pipelines.md plan-review-gaps.md research-review.md security-review.md)
+# Local extension files shipped as copies. env-wrap and ts-gate.ts get their parser from
+# env-wrap/shell-segments.ts instead of the host-policy shell-guard.ts.
+EXTENSION_FILES=(pi-tps.ts skill-gate.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts eko24ive-pi-ask.json lib/env.ts
+  env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts)
 EXCLUDES=(
   '.DS_Store'
   'auth.json'
@@ -90,11 +102,17 @@ done
 for agent in "${LIVE_AGENTS[@]}"; do
   require_path "$SOURCE_DIR/agents/$agent.md"
 done
-for skill in bro msw cmux browser-checks; do
+for skill in "${VENDORED_SKILLS[@]}"; do
   require_path "$SOURCE_DIR/skills/$skill"
 done
 for tool in "${BIN_FILES[@]}"; do
   require_path "$SOURCE_DIR/bin/$tool"
+done
+for doc in "${DOC_FILES[@]}"; do
+  require_path "$SOURCE_DIR/docs/$doc"
+done
+for file in "${EXTENSION_FILES[@]}" env-wrap/core.ts ts-gate.ts shell-guard.ts; do
+  require_path "$SOURCE_DIR/extensions/$file"
 done
 
 echo "Syncing Pi configuration from $SOURCE_DIR"
@@ -124,18 +142,38 @@ for agent in "${LIVE_AGENTS[@]}"; do
   cp "$SOURCE_DIR/agents/$agent.md" "$REPO_DIR/agents/$agent.md"
 done
 sync_dir "$SOURCE_DIR/scripts" "$REPO_DIR/agent-scripts"
+# check.sh runs the test suite of the live ~/.pi/agent checkout, which this repository does not ship.
+rm -f "$REPO_DIR/agent-scripts/check.sh"
+for doc in "${DOC_FILES[@]}"; do
+  cp "$SOURCE_DIR/docs/$doc" "$REPO_DIR/docs/$doc"
+done
 
-# The live bin directory also holds host tools (heavy, fd, artifacts-sweep); copy only the shipped ones.
+# The live bin directory also holds host tools (agent-browser, issue-update, artifacts-sweep); copy only the shipped ones.
+rm -rf "$REPO_DIR/bin"
 for tool in "${BIN_FILES[@]}"; do
   mkdir -p "$(dirname "$REPO_DIR/bin/$tool")"
   # Drop the comment line that names a host artifact path.
   grep -v '^# Approved proposal: ~/.pi/artifacts/' "$SOURCE_DIR/bin/$tool" > "$REPO_DIR/bin/$tool"
   chmod "$(stat -f %Lp "$SOURCE_DIR/bin/$tool")" "$REPO_DIR/bin/$tool"
 done
+# The live heavy header names private projects and host rules; ship its usage line only.
+python3 - "$REPO_DIR/bin/heavy" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+lines = path.read_text().splitlines(keepends=True)
+assert lines[0].startswith("#!") and lines[1].startswith("# heavy:"), "unexpected heavy header"
+body = 2
+while body < len(lines) and lines[body].startswith("#"):
+    body += 1
+note = "# Kept so that scripts that wrap their gates in `heavy -- <command>` keep working.\n"
+path.write_text("".join(lines[:2]) + note + "".join(lines[body:]))
+PY
 
 skill_stage="$(mktemp -d)"
 trap 'rm -rf "$skill_stage"' EXIT
-for skill in bro msw cmux browser-checks; do
+for skill in "${VENDORED_SKILLS[@]}"; do
   sync_dir "$SOURCE_DIR/skills/$skill" "$skill_stage/$skill"
 done
 cp "$SKILL_STORE_DIR/.skill-lock.json" "$skill_stage/.skill-lock.json"
@@ -159,24 +197,17 @@ target.write_text(json.dumps({"version": 1, "links": links}, indent=2) + "\n")
 PY
 rsync -a --delete "$skill_stage/" "$REPO_DIR/skills/"
 
-require_path "$SOURCE_DIR/extensions/pi-tps.ts"
-require_path "$SOURCE_DIR/extensions/skill-gate.ts"
-require_path "$SOURCE_DIR/extensions/eko24ive-pi-ask.json"
-require_path "$SOURCE_DIR/extensions/env-wrap/index.ts"
-require_path "$SOURCE_DIR/extensions/env-wrap/core.ts"
-require_path "$SOURCE_DIR/extensions/shell-guard.ts"
-mkdir -p "$REPO_DIR/extensions"
-find "$REPO_DIR/extensions" -mindepth 1 -maxdepth 1 \
-  ! -name 'pi-tps.ts' ! -name 'skill-gate.ts' ! -name 'eko24ive-pi-ask.json' ! -name 'env-wrap' -exec rm -rf {} +
-cp "$SOURCE_DIR/extensions/pi-tps.ts" "$REPO_DIR/extensions/pi-tps.ts"
-cp "$SOURCE_DIR/extensions/skill-gate.ts" "$REPO_DIR/extensions/skill-gate.ts"
-cp "$SOURCE_DIR/extensions/eko24ive-pi-ask.json" "$REPO_DIR/extensions/eko24ive-pi-ask.json"
+rm -rf "$REPO_DIR/extensions"
+for file in "${EXTENSION_FILES[@]}"; do
+  mkdir -p "$(dirname "$REPO_DIR/extensions/$file")"
+  cp "$SOURCE_DIR/extensions/$file" "$REPO_DIR/extensions/$file"
+done
 
-# env-wrap imports parseSegments from shell-guard.ts, which is host policy and stays out of this repository.
-# Ship the parser as env-wrap/shell-segments.ts and point core.ts at it.
-mkdir -p "$REPO_DIR/extensions/env-wrap"
-cp "$SOURCE_DIR/extensions/env-wrap/index.ts" "$REPO_DIR/extensions/env-wrap/index.ts"
+# env-wrap and ts-gate import parseSegments from shell-guard.ts, which is host policy and stays out of this repository.
+# Ship the parser as env-wrap/shell-segments.ts and point both importers at it.
 sed 's#"\.\./shell-guard\.ts"#"./shell-segments.ts"#' "$SOURCE_DIR/extensions/env-wrap/core.ts" > "$REPO_DIR/extensions/env-wrap/core.ts"
+sed -e 's#"\./shell-guard\.ts"#"./env-wrap/shell-segments.ts"#' -e 's# (before the owner.s darwin-rebuild switch)##' \
+  "$SOURCE_DIR/extensions/ts-gate.ts" > "$REPO_DIR/extensions/ts-gate.ts"
 python3 - "$SOURCE_DIR/extensions/shell-guard.ts" "$REPO_DIR/extensions/env-wrap/shell-segments.ts" <<'PY'
 import re
 import sys

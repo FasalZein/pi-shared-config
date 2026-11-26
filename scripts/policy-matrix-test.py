@@ -222,11 +222,18 @@ for skill in sorted(RESEARCH_SKILLS):
         lambda root, name=skill: remove_skill(root, name),
         "research skills are missing",
     )
-for skill in ("bro", "cmux", "msw", "browser-checks"):
+for skill in ("msw", "browser-checks", "build-rules", "data-plane", "agentsmd"):
     expect_rejection(
         f"vendored skill {skill}",
         lambda root, name=skill: shutil.rmtree(root / "skills" / name),
-        "vendored local skills are missing",
+        "vendored local skills must be exactly",
+    )
+# Retired local skills must not come back.
+for skill in ("bro", "cmux"):
+    expect_rejection(
+        f"retired vendored skill {skill}",
+        lambda root, name=skill: (root / "skills" / name).mkdir(),
+        "vendored local skills must be exactly",
     )
 
 
@@ -268,6 +275,53 @@ def add_unlocked_skill(root: Path) -> None:
 
 expect_rejection("unlocked agent skills", add_unlocked_skill, "unexpected unlocked agent skills")
 expect_rejection("extension entries", lambda root: (root / "extensions/rejected.ts").write_text("rejected\n"), "extensions directory has unexpected entries")
+# A shipped extension must not import a file that the repository leaves out (for example the host shell-guard.ts).
+expect_rejection(
+    "unresolved extension import",
+    lambda root: replace(root / "extensions/ts-gate.ts", '"./env-wrap/shell-segments.ts"', '"./host-only.ts"'),
+    "imports ./host-only.ts, which the repository does not ship",
+)
+expect_rejection(
+    "shell-guard dependency",
+    lambda root: replace(root / "extensions/ts-gate.ts", '"./env-wrap/shell-segments.ts"', '"./shell-guard.ts"'),
+    "must not depend on shell-guard",
+)
+# Agents read docs and templates by path; each path must exist after a restore.
+expect_rejection(
+    "agent names a missing doc",
+    lambda root: (root / "docs/GLOSSARY.md").unlink(),
+    "names ~/.pi/agent/docs/GLOSSARY.md, which the restored setup does not have",
+)
+expect_rejection(
+    "agent names a missing skill path",
+    lambda root: (root / "agents/worker.md").write_text((root / "agents/worker.md").read_text() + "\nRead ~/.pi/agent/skills/unavailable-skill/SKILL.md.\n"),
+    "names ~/.pi/agent/skills/unavailable-skill/SKILL.md",
+)
+expect_rejection(
+    "missing bin tool",
+    lambda root: (root / "bin/pibg").unlink(),
+    "bin has unexpected entries",
+)
+expect_rejection(
+    "host-only text in a bin tool",
+    lambda root: (root / "bin/heavy").write_text((root / "bin/heavy").read_text() + "# reach 1Password through 2password\n"),
+    "bin/heavy names a host-only item",
+)
+expect_rejection(
+    "manifest misses a shipped file",
+    lambda root: update_json(root / "extension-manifest.json", lambda value: value.__setitem__("portableFiles", value["portableFiles"][1:])),  # type: ignore[index]
+    "extension-manifest.json portableFiles differ from the shipped files",
+)
+expect_rejection(
+    "personal default provider",
+    lambda root: update_json(root / "settings.json", lambda value: value.__setitem__("defaultProvider", "cpa")),
+    "settings.json defaultProvider is not a retained provider",
+)
+expect_rejection(
+    "trusted host folder",
+    lambda root: update_json(root / "trust.json", lambda value: value.__setitem__("/Users/someone/Dev", True)),
+    "trust.json must not trust folders",
+)
 expect_rejection(
     "extension manifest",
     lambda root: update_json(root / "extension-manifest.json", lambda value: value.__setitem__("packages", [])),
@@ -398,7 +452,7 @@ def revert_adaptation(root: Path, relative: str) -> None:
 
 expect_rejection(
     "spec issue in global guidance",
-    lambda root: replace(root / "AGENTS.md", "never publishes a spec issue", "publishes the spec as an issue"),
+    lambda root: (root / "AGENTS.md").write_text((root / "AGENTS.md").read_text() + "\n- to-spec publishes the spec as an issue.\n"),
     "AGENTS.md contradicts the repository specification policy",
 )
 expect_rejection(

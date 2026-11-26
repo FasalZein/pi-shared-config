@@ -1,6 +1,6 @@
 # Security review checklist
 
-The reviewer reads this file in every batch review, and in a slice review when the diff touches auth, permissions, input parsing, queries, file paths, secrets, or calls to outside services. Check each item on the changed code paths only. Tag findings `security`.
+The reviewer reads this file when the routing in reviewer.md calls for it (every batch review, and slice reviews that touch the listed risk areas). Check each item on the changed code paths only. Tag findings `security`.
 
 - **Identity and permission:** every new route, handler, job, and query checks the caller's identity and permission on the server; queries filter by tenant or owner.
 - **Input:** untrusted input is validated at the boundary (schema, type, size) before use.

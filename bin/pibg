@@ -1,0 +1,400 @@
+#!/bin/bash
+# pibg: start and stop the agent's own background processes by name, so no agent
+# needs pkill or killall (spec docs/specs/workflow-program-2026-11.md, F27, W32).
+#
+# Usage:
+#   pibg start <name> -- <command> [args...]
+#                      run the command in its own process group, output to
+#                      <name>.log next to the record; refuses a name that runs.
+#   pibg wait <name>   block until the command ends, print its exit code and
+#                      the last 20 lines of its log, exit with that code. No
+#                      time limit: the caller's timeout is the limit, and a cut
+#                      off wait leaves the job running. A job that ended (or was
+#                      stopped: 128 + signal) returns its recorded result.
+#   pibg stop <name>   SIGTERM to the process group, SIGKILL after 5 s.
+#   pibg stop --mine   stop every process of this session.
+#   pibg list          one tab-separated line per running process:
+#                      name, pid, command, log.
+#
+# The name is not "bg": that is a job-control builtin of bash, zsh and sh, which
+# would run instead of a script on PATH.
+#
+# Session: $PI_SESSION_ID (pi sets it in agent shells). Records:
+# ${TMPDIR:-/tmp}/pi-pibg/<PI_SESSION_ID>/<name>.pid holds three lines: the pid
+# (also the process group id), the start time from ps -o lstart, and the
+# command, then zero or more member witnesses "<pid> <start time>" (the group's
+# members 0.2 s after the start; records written before witnesses existed have
+# none and are checked by the leader only). A group is ours while its leader or
+# a witness runs in it with the recorded start time; stop checks this before
+# SIGTERM and again before SIGKILL. A pid that now belongs to another process,
+# a group whose recorded processes are all gone, and any group while the ps
+# query fails are never signalled.
+# A pid must be a plain decimal number from 2 to the system's largest pid:
+# kill -- -0 signals the caller's own group and kill -- -1 every process of the
+# user. Both folders are mode 700, owned by the user and never symlinks; the
+# record and the log are never followed through a symlink. Start and stop run
+# one at a time per session (see Lock below).
+# Exit code: the command is the child of a monitor (perl, in a process group
+# of its own, outside the job's group), which waits for it and writes the code
+# (128 + n for signal n) to <name>.exit. The monitor holds an flock on its own
+# open of <name>.log for its whole life, so the lock is free exactly when the
+# code is written or the monitor is gone; wait blocks on that lock, and start
+# and stop take it briefly so that a monitor's late write never lands on a
+# newer run. The job does not inherit the lock (perl opens it close-on-exec).
+# wait reads only: it takes neither the session lock nor a signal path.
+# Limitation: a member forked after the witness snapshot that outlives the
+# leader and every witness is not reached (a leak, never a foreign kill).
+set -u
+
+usage() {
+	sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//' >&2
+	exit 2
+}
+die() { echo "pibg: $*" >&2; exit 1; }
+
+session=${PI_SESSION_ID:-}
+case $session in
+'') die "PI_SESSION_ID is not set; run pibg from a pi bash tool call" ;;
+*/* | .*) die "PI_SESSION_ID is not a plain id: $session" ;;
+esac
+tmp=${TMPDIR:-/tmp}
+root=${tmp%/}/pi-pibg
+dir=$root/$session
+
+# The largest pid: Linux names it in /proc; macOS has the fixed PID_MAX 99999 (xnu bsd/sys/proc_internal.h).
+pid_max=99999
+[ -r /proc/sys/kernel/pid_max ] && pid_max=$(cat /proc/sys/kernel/pid_max)
+
+valid_pid() {
+	case $1 in '' | 0* | *[!0-9]*) return 1 ;; esac
+	[ ${#1} -le ${#pid_max} ] && [ "$1" -gt 1 ] && [ "$1" -le "$pid_max" ]
+}
+
+check_name() {
+	case $1 in
+	'' | .* | */* | *[!A-Za-z0-9._-]*) die "name must use letters, digits, '.', '_' or '-': $1" ;;
+	esac
+}
+
+# A folder pibg trusts: a real folder (not a symlink) that this user owns.
+trusted() { [ ! -L "$1" ] && [ -d "$1" ] && [ -O "$1" ]; }
+check_dirs() { # refuse an existing root or session folder that pibg does not trust
+	local d
+	for d in "$root" "$dir"; do
+		if [ -e "$d" ] || [ -L "$d" ]; then
+			trusted "$d" || die "$d is a symlink, not a folder, or belongs to another user; pibg does not use it"
+		fi
+	done
+}
+make_dirs() {
+	local d
+	for d in "$root" "$dir"; do
+		mkdir -m 700 "$d" 2>/dev/null || trusted "$d" || die "$d is a symlink, not a folder, or belongs to another user; pibg does not use it"
+	done
+	chmod 700 "$root" "$dir" || die "cannot set mode 700 on $dir"
+}
+
+started_at() { ps -o lstart= -p "$1" 2>/dev/null | awk '{$1=$1; print}'; }
+
+# read_record <file>: sets raw (the first line), pid (raw when it is a valid pid, else empty), started, cmd, witnesses.
+read_record() {
+	raw='' pid='' started='' cmd='' witnesses=''
+	{ IFS= read -r raw; IFS= read -r started; IFS= read -r cmd; } <"$1"
+	witnesses=$(sed -n '4,$p' "$1")
+	if valid_pid "$raw"; then pid=$raw; fi
+}
+
+# proc_table: sets table to one "pid pgid start time" line per process. Fails
+# when ps fails or its output lacks this shell: only a whole listing proves a
+# process gone.
+proc_table() {
+	table=$(ps -A -o pid=,pgid=,lstart= 2>/dev/null) || return 1
+	printf '%s\n' "$table" | awk -v me=$$ '$1 == me { f = 1 } END { exit !f }'
+}
+
+# members_of <pgid>: "<pid> <start time>" of each process in the group, from table.
+members_of() {
+	printf '%s\n' "$table" | awk -v g="$1" '$2 == g { p = $1; $1 = ""; $2 = ""; $0 = $0; $1 = $1; print p, $0 }'
+}
+
+# state of the record just read (pid must be valid): ours (the leader or a
+# witness runs in the group with its recorded start time), reused (the group
+# runs without them), ended (nothing runs in it), or unknown (ps failed).
+state() {
+	proc_table || { echo unknown; return; }
+	members_of "$pid" | W="$pid $started
+$witnesses" awk '
+		BEGIN { n = split(ENVIRON["W"], a, "\n"); for (i = 1; i <= n; i++) { p = a[i]; sub(/ .*/, "", p); s = a[i]; sub(/^[0-9]+ */, "", s); if (p ~ /^[0-9]+$/ && s != "") want[p] = s } }
+		{ member = 1; p = $1; $1 = ""; $0 = $0; $1 = $1; if ((p in want) && want[p] == $0) ours = 1 }
+		END { print ours ? "ours" : member ? "reused" : "ended" }'
+}
+
+# Lock: one start or stop per session at a time. The lock is an flock(2) on the
+# session folder, taken through fd 9 of this shell; perl takes it, because macOS
+# has no flock command. The kernel ties the lock to the open folder, so it is
+# free exactly when no live process holds fd 9 on it: a killed holder releases
+# it when it exits (stale = the holder no longer runs, a kernel fact), and no
+# lock file can be left behind. Exactly one waiter gets it. The started command
+# runs with fd 9 closed, so it never holds the lock.
+# Waits up to 30 s of wall-clock time: a stop holds the lock up to 5 s before
+# SIGKILL. The limit is a deadline, not a count of sleeps: under the utility QoS
+# clamp (pi) a 0.1 s sleep takes longer, and 300 sleeps took 50 s.
+release() { exec 9<&-; }
+take_lock() {
+	exec 9<"$dir" || die "cannot open $dir"
+	perl -MTime::HiRes=time -e 'use Fcntl qw(:flock); open(my $f, "<&=", 9) or exit 2; my $end = time + 30;
+		until (flock($f, LOCK_EX | LOCK_NB)) { exit 1 if time >= $end; select(undef, undef, undef, 0.1) } exit 0' ||
+		die "another pibg call holds the lock of $dir"
+}
+
+# The monitor: argv is <folder> <name> <command...>; stderr is the open log.
+# It prints the job's pid on stdout and closes it; the parent copy exits at
+# once, so $(...) returns while the monitor runs on.
+monitor='use POSIX (); use Fcntl qw(:flock O_WRONLY O_CREAT O_EXCL);
+my ($dir, $name, @cmd) = @ARGV;
+$SIG{HUP} = "IGNORE";
+my $m = fork; defined $m or die "pibg: cannot fork the monitor of $name: $!\n";
+POSIX::_exit(0) if $m;
+setpgrp(0, 0);
+open(my $lock, "<", "$dir/$name.log") or die "pibg: cannot open $dir/$name.log: $!\n";
+my @a = stat $lock; my @b = stat STDERR;
+"$a[0] $a[1]" eq "$b[0] $b[1]" or die "pibg: $dir/$name.log is not the log of this start\n";
+flock($lock, LOCK_EX) or die "pibg: cannot lock $dir/$name.log: $!\n";
+my $job = fork; defined $job or die "pibg: cannot fork $name: $!\n";
+if (!$job) {
+	setpgrp(0, 0);
+	open(STDOUT, ">&", \*STDERR);
+	{ exec { $cmd[0] } @cmd };
+	print STDERR "pibg: cannot run $cmd[0]: $!\n";
+	POSIX::_exit(127);
+}
+setpgrp($job, $job);
+print "$job\n"; close STDOUT; open(STDOUT, ">", "/dev/null");
+waitpid($job, 0);
+my $code = ($? & 127) ? 128 + ($? & 127) : $? >> 8;
+my $part = "$dir/.$name.exit.$$";
+sysopen(my $o, $part, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "pibg: cannot write $part: $!\n";
+print $o "$code\n";
+close $o and rename($part, "$dir/$name.exit") or unlink $part;'
+
+# settle <log>: wait up to 5 s for the monitor of that log to end (its lock to be free).
+settle() {
+	perl -MTime::HiRes=time -e 'use Fcntl qw(:flock); open(my $f, "<", $ARGV[0]) or exit 0; my $end = time + 5;
+		until (flock($f, LOCK_SH | LOCK_NB)) { exit 1 if time >= $end; select(undef, undef, undef, 0.05) } exit 0' "$1"
+}
+
+# remove_read: remove the record only when it still holds what this call read.
+remove_read() {
+	[ "$(cat "$f" 2>/dev/null)" = "$snap" ] && rm -f "$f"
+}
+
+stop_one() { # <name>; exit status 0 when nothing of the name runs afterwards
+	local name=$1 f=$dir/$1.pid snap _
+	take_lock
+	if [ -L "$f" ]; then
+		echo "pibg: $f is a symlink; pibg left it alone" >&2
+		release
+		return 1
+	fi
+	if [ ! -f "$f" ]; then
+		echo "pibg: no process named $name in this session" >&2
+		release
+		return 1
+	fi
+	snap=$(cat "$f")
+	read_record "$f"
+	if [ -z "$pid" ]; then
+		remove_read
+		echo "pibg: the record of $name holds no valid pid ($raw); pibg sent no signal and removed the record" >&2
+		release
+		return 1
+	fi
+	case $(state) in
+	unknown)
+		echo "pibg: cannot list processes (ps failed); pibg sent no signal to $name and kept its record" >&2
+		release
+		return 1
+		;;
+	ended)
+		remove_read
+		echo "pibg: $name already ended"
+		release
+		return 0
+		;;
+	reused)
+		remove_read
+		echo "pibg: $name already ended; pid $pid now belongs to another process, which pibg left alone"
+		release
+		return 0
+		;;
+	esac
+	kill -TERM -- "-$pid" 2>/dev/null
+	for _ in $(seq 50); do
+		kill -0 -- "-$pid" 2>/dev/null || break
+		sleep 0.1
+	done
+	if kill -0 -- "-$pid" 2>/dev/null; then
+		# Identity again before SIGKILL: the group may have ended and its number been reused meanwhile.
+		if [ "$(state)" != ours ]; then
+			echo "pibg: $name (process group $pid) no longer holds its recorded processes; pibg sent no SIGKILL" >&2
+			release
+			return 1
+		fi
+		kill -KILL -- "-$pid" 2>/dev/null
+		sleep 0.1
+		if kill -0 -- "-$pid" 2>/dev/null; then
+			echo "pibg: $name (process group $pid) still runs after SIGKILL" >&2
+			release
+			return 1
+		fi
+		echo "pibg: stopped $name (process group $pid, SIGKILL after 5 s)"
+	else
+		echo "pibg: stopped $name (process group $pid)"
+	fi
+	# The monitor records the code right after the leader ends: a wait after this stop finds it.
+	settle "$dir/$name.log" || echo "pibg: the exit monitor of $name still runs after 5 s" >&2
+	remove_read
+	release
+}
+
+records() { # names of this session's records
+	local f
+	for f in "$dir"/*.pid; do
+		[ -f "$f" ] && [ ! -L "$f" ] || continue
+		f=${f##*/}
+		echo "${f%.pid}"
+	done
+}
+
+case ${1:-} in
+start)
+	[ $# -ge 4 ] && [ "$3" = -- ] || usage
+	name=$2
+	check_name "$name"
+	shift 3
+	check_dirs
+	make_dirs
+	f=$dir/$name.pid
+	log=$dir/$name.log
+	exitf=$dir/$name.exit
+	take_lock
+	for p in "$f" "$log" "$exitf"; do
+		[ -L "$p" ] && die "$p is a symlink; pibg does not follow it"
+	done
+	if [ -e "$f" ]; then
+		[ -f "$f" ] || die "$f is not a regular file"
+		read_record "$f"
+		if [ -n "$pid" ]; then
+			case $(state) in
+			ours) die "$name already runs (pid $pid); run pibg stop $name first" ;;
+			unknown) die "cannot list processes (ps failed); cannot check whether $name runs" ;;
+			esac
+		fi
+	fi
+	if [ -e "$log" ]; then
+		{ [ -f "$log" ] && [ -O "$log" ]; } || die "$log is not a regular file of this user"
+		settle "$log" || die "the exit monitor of the previous $name still runs; run pibg stop $name first"
+		rm -f "$log"
+	fi
+	if [ -e "$exitf" ]; then
+		{ [ -f "$exitf" ] && [ -O "$exitf" ]; } || die "$exitf is not a regular file of this user"
+		rm -f "$exitf"
+	fi
+	# noclobber: the log and the temporary record are created exclusively (O_EXCL), so a
+	# symlink or file put there meanwhile makes the redirection fail instead of being followed.
+	set -o noclobber
+	exec 3>"$log" || die "cannot create $log"
+	# The monitor (see the header) starts the command in a process group of
+	# its own, with the job's pid as the group id. HUP is ignored so the
+	# process outlives the shell of the tool call.
+	pid=$(perl -e "$monitor" "$dir" "$name" "$@" </dev/null 2>&3 3>&- 9<&-)
+	exec 3>&-
+	valid_pid "$pid" || die "cannot start $name: the monitor gave no pid ($pid); log: $log"
+	started=$(started_at "$pid")
+	# The record appears whole: written to a temporary file in the same folder, then renamed.
+	part=$dir/.$name.pid.$$
+	if ! printf '%s\n%s\n%s\n' "$pid" "$started" "$(printf '%q ' "$@" | sed 's/ $//')" >"$part" || ! mv -f "$part" "$f"; then
+		rm -f "$part"
+		kill -KILL -- "-$pid" 2>/dev/null
+		die "cannot write $f; stopped process group $pid"
+	fi
+	sleep 0.2
+	if ! kill -0 "$pid" 2>/dev/null; then
+		settle "$log"
+		code=$(cat "$exitf" 2>/dev/null) || code=unknown
+		rm -f "$f" "$exitf"
+		echo "pibg: $name ended at once with exit code $code; log: $log" >&2
+		tail -n 5 "$log" >&2
+		exit 1
+	fi
+	# Member witnesses: the group's processes now, so the group stays provably ours after the leader exits.
+	if proc_table; then
+		w=$(members_of "$pid")
+		if [ -n "$w" ] && printf '%s\n%s\n%s\n%s\n' "$pid" "$started" "$(printf '%q ' "$@" | sed 's/ $//')" "$w" >"$part"; then
+			mv -f "$part" "$f" || rm -f "$part"
+		else
+			rm -f "$part"
+		fi
+	fi
+	echo "pibg: started $name (pid $pid, process group $pid); log: $log"
+	;;
+stop)
+	[ $# -eq 2 ] || usage
+	check_dirs
+	if [ "$2" = --mine ]; then
+		status=0
+		names=$(records)
+		[ -n "$names" ] || { echo "pibg: no processes in this session"; exit 0; }
+		for name in $names; do stop_one "$name" || status=1; done
+		exit $status
+	fi
+	check_name "$2"
+	[ -d "$dir" ] || { echo "pibg: no process named $2 in this session" >&2; exit 1; }
+	stop_one "$2"
+	;;
+wait)
+	[ $# -eq 2 ] || usage
+	name=$2
+	check_name "$name"
+	check_dirs
+	fail() { echo "pibg wait: $*" >&2; exit 1; }
+	f=$dir/$name.pid
+	log=$dir/$name.log
+	exitf=$dir/$name.exit
+	for p in "$f" "$log" "$exitf"; do
+		[ -L "$p" ] && fail "$p is a symlink; pibg does not follow it"
+	done
+	[ -f "$f" ] || [ -f "$exitf" ] || fail "no job named $name in this session"
+	# Block until the monitor's lock on the log is free. A cut-off wait stops
+	# only its own perl; the job and its monitor run on.
+	perl -e 'use Fcntl qw(:flock); open(my $f, "<", $ARGV[0]) or exit 0; flock($f, LOCK_SH) or exit 1' "$log" &
+	lp=$!
+	trap 'kill $lp 2>/dev/null; exit 129' HUP
+	trap 'kill $lp 2>/dev/null; exit 130' INT
+	trap 'kill $lp 2>/dev/null; exit 143' TERM
+	wait $lp || fail "cannot lock $log"
+	trap - HUP INT TERM
+	if [ -f "$exitf" ]; then
+		code=$(cat "$exitf")
+		case $code in '' | *[!0-9]*) fail "$exitf holds no exit code: $code" ;; esac
+		echo "pibg: $name ended with exit code $code; log: $log"
+		tail -n 20 "$log"
+		exit "$code"
+	fi
+	if [ -f "$f" ]; then
+		read_record "$f"
+		[ -n "$pid" ] && [ "$(state)" = ours ] && fail "$name runs without an exit monitor (started by an older pibg); stop it and start it again"
+	fi
+	fail "$name ended without a recorded exit code (its exit monitor was killed); log: $log"
+	;;
+list)
+	[ $# -eq 1 ] || usage
+	check_dirs
+	for name in $(records); do
+		read_record "$dir/$name.pid"
+		[ -n "$pid" ] && [ "$(state)" = ours ] && printf '%s\t%s\t%s\t%s\n' "$name" "$pid" "$cmd" "$dir/$name.log"
+	done
+	exit 0
+	;;
+*) usage ;;
+esac

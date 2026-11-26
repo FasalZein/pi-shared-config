@@ -12,19 +12,28 @@ from model_policy import RETAINED_PROVIDERS, agent_model_allowed, model_allowed
 ROOT = Path(__file__).resolve().parent.parent
 EXPECTED_PACKAGES = [
     "git:github.com/edxeth/pi-claude-auth",
-    "git:github.com/edxeth/pi-subagents",
-    "git:github.com/edxeth/pi-tasks",
     "git:github.com/edxeth/pi-better-skills",
-    "npm:@eko24ive/pi-ask",
     "npm:pi-fancy-footer",
     "git:github.com/edxeth/pi-ralph-loop",
     "npm:pi-grok-cli",
+    "git:github.com/FasalZein/pi-subagents@feat/context-rework",
+    "git:github.com/FasalZein/pi-ask",
+    "git:github.com/FasalZein/pi-markdown-blocks",
+    "git:github.com/FasalZein/pi-emphasis-dev",
 ]
-ALLOWED_AGENT_EXTENSIONS = set(EXPECTED_PACKAGES) | {
-    "~/.pi/agent/extensions/pi-tps.ts",
-    "~/.pi/agent/extensions/skill-gate.ts",
-    "~/.pi/agent/extensions/env-wrap/index.ts",
+# Local extension files that setup installs into ~/.pi/agent/extensions (pi auto-discovers them).
+EXPECTED_EXTENSION_FILES = {
+    "pi-tps.ts", "skill-gate.ts", "base64-scrub.ts", "pi-docs-hint.ts", "ts-gate.ts", "morph-indicator.ts",
+    "eko24ive-pi-ask.json", "lib/env.ts",
+    "env-wrap/index.ts", "env-wrap/core.ts", "env-wrap/jobs.ts", "env-wrap/secrets.ts", "env-wrap/shell-segments.ts",
+    "env-wrap/apply-cached.ts",
 }
+ALLOWED_AGENT_EXTENSIONS = set(EXPECTED_PACKAGES) | {"builtin:codemode"} | {
+    f"~/.pi/agent/extensions/{name}"
+    for name in EXPECTED_EXTENSION_FILES
+    if name.endswith(".ts") and "/" not in name or name == "env-wrap/index.ts"
+}
+VENDORED_SKILLS = {"msw", "browser-checks", "build-rules", "data-plane", "agentsmd"}
 EXPECTED_PROVIDERS = set(RETAINED_PROVIDERS)
 FORBIDDEN_TOOLS = {"lsp", "ast_grep_search", "fold"}
 MATT_POCOCK_SKILLS = {
@@ -38,7 +47,7 @@ RESEARCH_SKILLS = {
     "find-standards", "why", "context7", "exa", "firecrawl", "tinyfish",
     "convert-documents-to-markdown", "technical-writing",
 }
-EXPECTED_UNLOCKED_AGENT_SKILLS = {"build-design-library", "design-md", "find-standards", "ponytail-review"}
+EXPECTED_UNLOCKED_AGENT_SKILLS = {"find-standards", "ponytail-review"}
 errors: list[str] = []
 
 
@@ -49,6 +58,10 @@ def fail(message: str) -> None:
 settings = json.loads((ROOT / "settings.json").read_text())
 if settings.get("packages") != EXPECTED_PACKAGES:
     fail("settings.json packages do not match the exact retained package list")
+if settings.get("defaultProvider") not in RETAINED_PROVIDERS:
+    fail(f"settings.json defaultProvider is not a retained provider: {settings.get('defaultProvider')}")
+if any(folder.startswith(("/", "~")) for folder in json.loads((ROOT / "trust.json").read_text())):
+    fail("trust.json must not trust folders of the machine the sync ran on")
 if settings.get("extensions") != []:
     fail("settings.json extensions must be empty; pi-tps and skill-gate use extension auto-discovery")
 for model in settings.get("enabledModels", []):
@@ -115,8 +128,8 @@ for skill in sorted(MATT_POCOCK_SKILLS & locked_skills):
         fail(f"{skill} does not use the Matt Pocock skill source")
 if not RESEARCH_SKILLS <= available_skills:
     fail(f"research skills are missing: {sorted(RESEARCH_SKILLS - available_skills)}")
-if not {"bro", "cmux", "msw", "browser-checks"} <= vendor_skills:
-    fail("one or more vendored local skills are missing")
+if vendor_skills != VENDORED_SKILLS:
+    fail(f"vendored local skills must be exactly {sorted(VENDORED_SKILLS)}: {sorted(vendor_skills)}")
 if {"to-prd", "to-slices"} & symlinked_skills:
     fail("retired to-prd or to-slices skill links are present")
 metadata = json.loads((ROOT / "skills/managed-metadata.json").read_text())
@@ -147,34 +160,66 @@ unlocked_agent_skills = (referenced_skills & symlinked_skills) - locked_skills
 if unlocked_agent_skills != EXPECTED_UNLOCKED_AGENT_SKILLS:
     fail(f"unexpected unlocked agent skills: {sorted(unlocked_agent_skills)}")
 
-extension_entries = {path.name for path in (ROOT / "extensions").iterdir()}
-if extension_entries != {"pi-tps.ts", "skill-gate.ts", "eko24ive-pi-ask.json", "env-wrap"}:
-    fail(f"extensions directory has unexpected entries: {sorted(extension_entries)}")
+# Every ~/.pi/agent path that a shipped instruction file names exists in the restored setup:
+# docs, templates, bin, extensions, and agent scripts as repository files, skills by name.
+AGENT_PATH = re.compile(r"~/\.pi/agent/([A-Za-z0-9._/-]*[A-Za-z0-9_-])")
+SHIPPED_DIRS = {"docs": "docs", "templates": "templates", "bin": "bin", "extensions": "extensions", "scripts": "agent-scripts"}
+instruction_files = [
+    *agent_dir.glob("*.md"), ROOT / "AGENTS.md", ROOT / "APPEND_SYSTEM.md",
+    *(ROOT / "skills").glob("*/**/*.md"), *(ROOT / "templates").glob("*.md"), *(ROOT / "docs").glob("*.md"),
+]
+for path in instruction_files:
+    for reference in AGENT_PATH.findall(path.read_text()):
+        top, _, rest = reference.partition("/")
+        if top == "skills":
+            resolved = rest.split("/", 1)[0] in available_skills
+        elif top in SHIPPED_DIRS:
+            resolved = (ROOT / SHIPPED_DIRS[top] / rest).exists()
+        else:
+            resolved = False
+        if not resolved:
+            fail(f"{path.relative_to(ROOT)} names ~/.pi/agent/{reference}, which the restored setup does not have")
 
-env_wrap_files = {path.name for path in (ROOT / "extensions" / "env-wrap").iterdir()}
-if env_wrap_files != {"index.ts", "core.ts", "shell-segments.ts"}:
-    fail(f"extensions/env-wrap has unexpected entries: {sorted(env_wrap_files)}")
-for path in (ROOT / "extensions" / "env-wrap").glob("*.ts"):
-    if "shell-guard" in re.sub(r"^//.*$", "", path.read_text(), flags=re.MULTILINE):
+extensions_root = ROOT / "extensions"
+extension_files = {str(path.relative_to(extensions_root)) for path in extensions_root.rglob("*") if path.is_file()}
+if extension_files != EXPECTED_EXTENSION_FILES:
+    fail(f"extensions directory has unexpected entries: {sorted(extension_files ^ EXPECTED_EXTENSION_FILES)}")
+# Every relative import of a shipped extension file resolves inside the repository.
+RELATIVE_IMPORT = re.compile(r"""^\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}/[^"']+)["']""", re.MULTILINE)
+for path in sorted(extensions_root.rglob("*.ts")):
+    code = re.sub(r"^\s*//.*$", "", path.read_text(), flags=re.MULTILINE)
+    if "shell-guard" in code:
         fail(f"{path.relative_to(ROOT)} must not depend on shell-guard")
+    for target in RELATIVE_IMPORT.findall(code):
+        if not (path.parent / target).resolve().is_file():
+            fail(f"{path.relative_to(ROOT)} imports {target}, which the repository does not ship")
 
-# The worktree tools that setup.sh installs into ~/.pi/agent/bin.
-BIN_FILES = ["wt", "worktrees-landed", "worktrees-idle", "ralph-lane", "lib/worktree-procs.sh"]
+# The tools that setup.sh installs into ~/.pi/agent/bin.
+BIN_FILES = [
+    "wt", "worktrees-landed", "worktrees-idle", "ralph-lane", "pibg", "heavy", "review-lint", "issue-update",
+    "lib/worktree-procs.sh", "lib/run-bounded", "lib/issue-update.sh",
+]
 bin_entries = {str(path.relative_to(ROOT / "bin")) for path in (ROOT / "bin").rglob("*") if path.is_file()}
 if bin_entries != set(BIN_FILES):
     fail(f"bin has unexpected entries: {sorted(bin_entries)}")
-for name in BIN_FILES[:-1]:
+for name in (name for name in BIN_FILES if not name.endswith(".sh")):
     if not os.access(ROOT / "bin" / name, os.X_OK):
         fail(f"bin/{name} must be executable")
+HOST_ONLY_TOOL_TEXT = ("1Password", "2password", "op://", "/Users/", "darwin-rebuild")
+for name in sorted(bin_entries):
+    text = (ROOT / "bin" / name).read_text()
+    for phrase in HOST_ONLY_TOOL_TEXT:
+        if phrase in text:
+            fail(f"bin/{name} names a host-only item: {phrase!r}")
 
 manifest = json.loads((ROOT / "extension-manifest.json").read_text())
 manifest_files = {entry["path"] for entry in manifest.get("portableFiles", [])}
-missing_files = {
-    *(f"extensions/env-wrap/{name}" for name in env_wrap_files),
+expected_manifest_files = {
+    *(f"extensions/{name}" for name in EXPECTED_EXTENSION_FILES),
     *(f"bin/{name}" for name in BIN_FILES),
-} - manifest_files
-if missing_files:
-    fail(f"extension-manifest.json portableFiles is missing: {sorted(missing_files)}")
+}
+if manifest_files != expected_manifest_files:
+    fail(f"extension-manifest.json portableFiles differ from the shipped files: {sorted(manifest_files ^ expected_manifest_files)}")
 if manifest.get("packages") != EXPECTED_PACKAGES:
     fail("extension-manifest.json does not match the exact retained package list")
 
@@ -190,7 +235,6 @@ SPEC_POLICY_FORBIDDEN = {
     ],
 }
 SPEC_POLICY_REQUIRED = {
-    "AGENTS.md": ["docs/agents/issue-tracker.md", "docs/specs/<name>.md", "read-only"],
     "agents/architect.md": [
         "docs/specs/<name>.md", "SPEC: <repository path of the specification>",
         "The canonical specification path is a reference, not an implementation detail",

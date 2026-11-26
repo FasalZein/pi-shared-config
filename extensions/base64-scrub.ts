@@ -1,0 +1,136 @@
+/**
+ * Base64 scrub (pi-agent-config#26, spec F23, decisions W28, W19, W35).
+ *
+ * A model-issued tool result whose text holds a base64 run of at least 4 KB
+ * gets that run replaced by the Appendix B6 placeholder. Base64 costs about
+ * 1 token per character: 14 such prints added about 540k tokens in one
+ * project (retro WW-N1).
+ *
+ * Untouched: nested results (parentToolCallId set; their output reaches the
+ * model only through the parent call's result, which is scrubbed itself) and
+ * image blocks (type "image"), which pi sends as real images.
+ *
+ * Secret scrub (incident 2026-11-24T12:19:02Z): every tool result, nested ones
+ * included, loses each exact occurrence of a secret value (env-wrap/secrets.ts:
+ * values of secret-named variables in the pi env and in loaded .envrc envs).
+ * It covers the text blocks, structuredContent (what a codemode script reads)
+ * and details (persisted in the session log). When it throws, the result is
+ * withheld and replaced by a one-line note (fail closed).
+ *
+ * It registers no tool and no prompt hook: always-loaded tokens are 0.
+ */
+import type { ExtensionAPI, ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
+import {
+	currentSecretValues,
+	hasSecretAssignment,
+	listProcessEnvs,
+	MIN_SECRET_CHARS,
+	SecretValues,
+	scrubSecrets,
+	scrubSecretsDeep,
+	someString,
+} from "./env-wrap/secrets.ts";
+
+const MIN_RUN_CHARS = 4096;
+const CHARS_PER_KB = 1024;
+
+// Every maximal run of the standard base64 alphabet, with its padding. Matching
+// all runs and filtering by length keeps the scan linear; a {4096,} quantifier
+// would rescan each shorter run from every start position.
+const RUN = /[A-Za-z0-9+/]+={0,2}/g;
+
+/**
+ * Real encoded data mixes upper case, lower case and digits. This keeps long
+ * hex dumps (one case only) and runs of one letter as they are.
+ */
+function looksEncoded(run: string): boolean {
+	return /[A-Z]/.test(run) && /[a-z]/.test(run) && /[0-9]/.test(run);
+}
+
+/** Spec Appendix B6, with {N} as the run's size in whole KB (1024 characters). */
+export function placeholderFor(chars: number): string {
+	const n = Math.round(chars / CHARS_PER_KB);
+	return `[${n} KB of base64 image data removed from text output. Show an image with image(x) and print only text. Why: ~/.pi/agent/skills/principle-guard-the-context-window/SKILL.md]`;
+}
+
+/** The pure decision: text with each base64 run of at least 4 KB replaced by the placeholder. */
+export function scrubText(text: string): string {
+	if (text.length < MIN_RUN_CHARS) return text;
+	return text.replace(RUN, (run) => (run.length >= MIN_RUN_CHARS && looksEncoded(run) ? placeholderFor(run.length) : run));
+}
+
+/** The one-line note that replaces a tool result when the secret scrub throws (fail closed). */
+export const scrubFailedNote = (err: unknown): string =>
+	"[tool result withheld: the secret scrub failed (" +
+	(err instanceof Error ? err.name + ": " + err.message : String(err)).replace(/\s+/g, " ").slice(0, 200) +
+	"), so the output could not be checked for secret values. Rerun with less output.]";
+
+type Event = Pick<ToolResultEvent, "content" | "structuredContent" | "details" | "parentToolCallId">;
+
+/** One line added to a result whose process listing failed. */
+export const listingFailedNote = (err: unknown): string =>
+	"[secret scrub: the process listing failed (" +
+	(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 200) +
+	"); values of NAME_TOKEN=... style assignments of " + MIN_SECRET_CHARS + "+ characters were replaced by name]";
+
+/**
+ * The patch for one tool result: base64 runs (top-level calls) and secret values (every call); undefined when nothing changed.
+ * byName: the process listing failed, so secret-style assignment values are replaced by name too (scrubAssignments).
+ */
+export function scrubResult(event: Event, values: SecretValues = currentSecretValues(), byName = false): ToolResultEventResult | undefined {
+	let changed = false;
+	const content = event.content.map((block) => {
+		if (block.type !== "text") return block;
+		const text = scrubSecrets(event.parentToolCallId ? block.text : scrubText(block.text), values, byName);
+		if (text === block.text) return block;
+		changed = true;
+		return { ...block, text };
+	});
+	const structuredContent = scrubSecretsDeep(event.structuredContent, values, byName);
+	const details = scrubSecretsDeep(event.details, values, byName);
+	if (!changed && structuredContent === event.structuredContent && details === event.details) return undefined;
+	// pi drops structuredContent when content is replaced without it (docs/extensions.md, tool_result),
+	// and codemode scripts read it, so the patch always carries it, scrubbed. The model reads content only.
+	const patch: ToolResultEventResult = {};
+	if (changed) patch.content = content;
+	if (structuredContent !== undefined) patch.structuredContent = structuredContent;
+	if (details !== event.details) patch.details = details;
+	return patch;
+}
+
+/**
+ * The full scrub of one result. A result that holds a secret-style assignment
+ * (NAME_TOKEN=...) may show the env of another process (ps -E, env of a
+ * daemon), so it first lists the env of every process of this user and adds
+ * those values; a result without one starts no process. When the listing
+ * fails, that result gets its assignment values replaced by name and one note
+ * line. No cache: each such result runs one listing.
+ */
+export async function scrubToolResult(event: Event, listEnvs: () => Promise<Iterable<readonly [string, string]>> = listProcessEnvs): Promise<ToolResultEventResult | undefined> {
+	const texts = event.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+	if (!someString([texts, event.structuredContent, event.details], hasSecretAssignment)) return scrubResult(event);
+	let listed: Iterable<readonly [string, string]>;
+	try {
+		listed = await listEnvs();
+	} catch (err) {
+		const patch: ToolResultEventResult = scrubResult(event, currentSecretValues(), true) ?? {};
+		patch.content = [...(patch.content ?? event.content), { type: "text", text: listingFailedNote(err) }];
+		if (patch.structuredContent === undefined && event.structuredContent !== undefined) patch.structuredContent = event.structuredContent;
+		return patch;
+	}
+	return scrubResult(event, currentSecretValues(process.env, listed));
+}
+
+// pi wiring: event plumbing only below.
+
+export default function base64Scrub(pi: ExtensionAPI, listEnvs?: () => Promise<Iterable<readonly [string, string]>>) {
+	pi.on("tool_result", async (event) => {
+		try {
+			return await scrubToolResult(event, listEnvs);
+		} catch (err) {
+			// Fail closed: pi's runner would pass the unscrubbed result on after a throw. A content
+			// patch without structuredContent makes pi drop it, so a codemode script gets the note too.
+			return { content: [{ type: "text", text: scrubFailedNote(err) }], details: {} };
+		}
+	});
+}

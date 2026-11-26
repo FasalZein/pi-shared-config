@@ -14,7 +14,9 @@ Format rules the launcher enforces:
   number (the epic or the first ticket), so `wt new` can refuse a duplicate.
   Optional `- retries: <n>`. Default: one retry per item.
   max-iterations = item count + retries.
-- "## Gates": `- <name>: heavy -- <command>`. Every gate runs through heavy.
+- "## Gates": `- <name>: <command>`.
+  Gates run in every iteration. The boot check and the full suite run once
+  per batch, at landing, not here.
 - "## Items": `- [ ] <item> | check: <acceptance check>`. One GitHub issue or
   one decided item per line. Every item has a check. No item is pre-checked.
 - Use only decided, mechanical items. An item that needs an owner decision
@@ -30,11 +32,11 @@ Format rules the launcher enforces:
 (path or issue URL).>
 
 ## Gates
-- typecheck: heavy -- <typecheck command>
-- tests: heavy -- <affected-test command>
+- typecheck: <typecheck command>
+- tests: <affected-test command>
 
 ## Items
-- [ ] #<issue> <title> | check: <observable acceptance check, for example `heavy -- bun test path/to/file.test.ts` passes>
+- [ ] #<issue> <title> | check: <observable acceptance check, for example `bun test path/to/file.test.ts` passes>
 - [ ] #<issue> <title> | check: <acceptance check>
 
 ## Constraints
@@ -44,16 +46,25 @@ Format rules the launcher enforces:
 ## Per-iteration instructions
 You run unattended. Nobody answers questions during this run.
 
+Data-plane rules: read ~/.pi/agent/skills/data-plane/SKILL.md in every
+iteration (each iteration is a fresh session; no agent file injects it into a lane). Follow its artifact and
+scratch rules. This lane changes its reply rules:
+- The promise tag replaces caller_ping: a blocker or needed decision goes in
+  the STOP blocker report, then `<promise>STOP</promise>`.
+- In a COMPLETE or STOP reply, the first line is `RESULT: DONE` (COMPLETE) or
+  `RESULT: BLOCKED` (STOP), the next is `ARTIFACT: <report path>`, and the
+  last non-empty line stays the promise tag. NEXT replies need neither line.
+
 1. Startup checks. `pwd` must equal the lane path and `git branch --show-current`
    must equal the lane branch (see "Lane facts" at the end). If not, write the
    STOP blocker report and stop.
 2. Read `.ralph/items.json` and the end of `.ralph/progress.md`. Pick the first
    item with `"passes": false`. Work on that item only.
+   Before its first edit, read every path in its ticket's `Skills:` note.
 3. Implement the item. Keep the change small and in the style of the code.
    Follow the repository AGENTS.md.
-4. Run the item's acceptance check and every gate in "Gates". Run each
-   typecheck, lint, test and build through `heavy -- <command>`. Do not run
-   the full suite; the landing step runs it.
+4. Run the item's acceptance check and every gate in "Gates". The landing
+   step runs the full suite and the boot check once for the whole lane.
 5. If a check fails, repair it. After three materially different repair
    attempts, write the STOP blocker report and stop.
 6. Commit the item on the lane branch with a message that names the item
@@ -106,9 +117,16 @@ After STOP (blocker report):
 After COMPLETE:
 1. Read the lane report.
 2. Send the batch diff (`git diff <integration branch>...<lane branch>`) to
-   `reviewer`.
+   `reviewer`, with this brief line: "Ralph lane review: review
+   `git diff <integration>...<lane branch>` against the lane items and
+   ~/.pi/artifacts/ralph-<branch>/REPORT.md. Flag items whose commit misses its
+   acceptance check, changes outside the items, and skipped gates. Leave the
+   lane and its .ralph/ files unchanged."
 3. Apply review fixes through a `worker` in the same lane worktree.
-4. Run `wt land <lane branch> <repo>`. It merges, runs `wt.landCheck`, and
+4. Run the full suite once: the PR CI run where the repo has PR CI, otherwise
+   one local run. In an app repo, run the boot script that the repo's
+   AGENTS.md names once.
+5. Run `wt land <lane branch> <repo>`. It merges, runs `wt.landCheck`, and
    removes the worktree and the branch.
 
 After STOP:

@@ -5,19 +5,17 @@
   "enabledModels": [
     "anthropic/claude-opus-4-6",
     "anthropic/claude-opus-4-8",
+    "openai-codex/gpt-6.2-sol",
+    "openai-codex/gpt-6.1-terra",
+    "openai-codex/gpt-6-luna",
     "grok-cli/grok-4.7",
     "grok-cli/grok-4.7-build-fast",
     "grok-cli/grok-composer-2.5-fast",
-    "openai-codex/gpt-6-sol",
-    "openai-codex/gpt-6-luna",
-    "openai-codex/gpt-5.6-luna",
-    "openai-codex/gpt-5.6-sol",
-    "openai-codex/gpt-5.6-terra",
     "anthropic/claude-opus-5-5",
     "anthropic/claude-sonnet-5-5",
-    "anthropic/claude-fable-5-1",
-    "openai-codex/gpt-6-astra",
-    "anthropic/claude-haiku-5-5"
+    "openai-codex/gpt-6.2-astra",
+    "anthropic/claude-haiku-5-5",
+    "anthropic/claude-fable-5-2"
   ],
   "transport": "sse",
   "npmCommand": [
@@ -41,15 +39,16 @@
   },
   "packages": [
     "git:github.com/edxeth/pi-claude-auth",
-    "git:github.com/edxeth/pi-subagents",
-    "git:github.com/edxeth/pi-tasks",
     "git:github.com/edxeth/pi-better-skills",
-    "npm:@eko24ive/pi-ask",
     "npm:pi-fancy-footer",
     "git:github.com/edxeth/pi-ralph-loop",
-    "npm:pi-grok-cli"
+    "npm:pi-grok-cli",
+    "git:github.com/FasalZein/pi-subagents@feat/context-rework",
+    "git:github.com/FasalZein/pi-ask",
+    "git:github.com/FasalZein/pi-markdown-blocks",
+    "git:github.com/FasalZein/pi-emphasis-dev"
   ],
-  "lastChangelogVersion": "1.4.0",
+  "lastChangelogVersion": "1.6.1",
   "extensions": [],
   "hideThinkingBlock": false,
   "theme": "tokyonight",
@@ -116,7 +115,6 @@
   "warnings": {
     "anthropicExtraUsage": false
   },
-  "showCacheMissNotices": true,
   "steeringMode": "one-at-a-time",
   "terminal": {
     "showTerminalProgress": false
@@ -134,5 +132,14 @@
   "codemode": {
     "mode": "only"
   },
-  "cacheWarming": "idle"
+  "cacheWarming": "idle",
+  "emphasis": {
+    "labels": "mdListBullet"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  }
 }

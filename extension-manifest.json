@@ -2,13 +2,14 @@
   "version": 2,
   "packages": [
     "git:github.com/edxeth/pi-claude-auth",
-    "git:github.com/edxeth/pi-subagents",
-    "git:github.com/edxeth/pi-tasks",
     "git:github.com/edxeth/pi-better-skills",
-    "npm:@eko24ive/pi-ask",
     "npm:pi-fancy-footer",
     "git:github.com/edxeth/pi-ralph-loop",
-    "npm:pi-grok-cli"
+    "npm:pi-grok-cli",
+    "git:github.com/FasalZein/pi-subagents@feat/context-rework",
+    "git:github.com/FasalZein/pi-ask",
+    "git:github.com/FasalZein/pi-markdown-blocks",
+    "git:github.com/FasalZein/pi-emphasis-dev"
   ],
   "portableFiles": [
     {
@@ -20,8 +21,28 @@
       "purpose": "Local filter for the ambient skill catalog"
     },
     {
+      "path": "extensions/base64-scrub.ts",
+      "purpose": "Removes base64 blobs and held secret values from tool results"
+    },
+    {
+      "path": "extensions/pi-docs-hint.ts",
+      "purpose": "Points agents at the installed pi docs when they read pi's dist code"
+    },
+    {
+      "path": "extensions/ts-gate.ts",
+      "purpose": "Reports ts-gate (Oxlint landmines) findings after an agent commit; silent when ts-gate is not on PATH"
+    },
+    {
+      "path": "extensions/morph-indicator.ts",
+      "purpose": "Replaces the working indicator with an animated braille shape and verb"
+    },
+    {
       "path": "extensions/eko24ive-pi-ask.json",
-      "purpose": "Configuration for @eko24ive/pi-ask"
+      "purpose": "Configuration for pi-ask (the fork reads this legacy path)"
+    },
+    {
+      "path": "extensions/lib/env.ts",
+      "purpose": "Helpers that pi-docs-hint.ts and ts-gate.ts import; not an extension"
     },
     {
       "path": "extensions/env-wrap/index.ts",
@@ -32,8 +53,20 @@
       "purpose": "Cache and shell prefix logic for env-wrap"
     },
     {
+      "path": "extensions/env-wrap/jobs.ts",
+      "purpose": "Records and stops the background jobs of a session for env-wrap"
+    },
+    {
+      "path": "extensions/env-wrap/secrets.ts",
+      "purpose": "Secret name filter for env-wrap and base64-scrub"
+    },
+    {
       "path": "extensions/env-wrap/shell-segments.ts",
-      "purpose": "Command parser for env-wrap, extracted from the live shell-guard.ts"
+      "purpose": "Command parser for env-wrap and ts-gate, extracted from the live shell-guard.ts"
+    },
+    {
+      "path": "extensions/env-wrap/apply-cached.ts",
+      "purpose": "Helper that env-wrap runs to apply a cached environment"
     },
     {
       "path": "bin/wt",
@@ -52,8 +85,32 @@
       "purpose": "Set up a Ralph lane (pi-ralph-loop) for a decided ticket frontier; needs wt, git, jq, and heavy for its gates"
     },
     {
+      "path": "bin/pibg",
+      "purpose": "Start, wait for, and stop named background jobs of a pi session (needs perl)"
+    },
+    {
+      "path": "bin/heavy",
+      "purpose": "Pass-through wrapper: runs the command at once; kept for scripts that call it"
+    },
+    {
+      "path": "bin/review-lint",
+      "purpose": "Checks that every P0/P1 finding in a review report has a Reachable field"
+    },
+    {
       "path": "bin/lib/worktree-procs.sh",
       "purpose": "Shared process helpers for the worktree tools"
+    },
+    {
+      "path": "bin/issue-update",
+      "purpose": "Records the issue updates owed after wt land (needs gh for its GitHub subcommands)"
+    },
+    {
+      "path": "bin/lib/run-bounded",
+      "purpose": "Runs a command with a time bound over its process tree (needs perl); wt land uses it"
+    },
+    {
+      "path": "bin/lib/issue-update.sh",
+      "purpose": "Record store helpers for issue-update"
     }
   ]
 }
