@@ -52,7 +52,7 @@ function setup() {
 }
 
 // fill: the template with a branch, items and an optional retries line.
-function fill(branch: string, items: string[], retries?: string, gates = ["typecheck: heavy -- npm run typecheck"]) {
+function fill(branch: string, items: string[], retries?: string, gates = ["typecheck: npm run typecheck"]) {
 	let text = readFileSync(TEMPLATE, "utf8");
 	text = text.replace(/^- branch: <issue>-<slug>$/m, `- branch: ${branch}`);
 	text = text.replace(/^- retries: .*$/m, retries === undefined ? "" : `- retries: ${retries}`);
@@ -62,9 +62,9 @@ function fill(branch: string, items: string[], retries?: string, gates = ["typec
 }
 
 const THREE = [
-	"- [ ] #101 Remove dead export | check: `heavy -- npm test a.test.ts` passes",
+	"- [ ] #101 Remove dead export | check: `npm test a.test.ts` passes",
 	"- [ ] #102 Rename helper | check: rg finds 0 uses of oldName",
-	"- [ ] #103 Drop unused flag | check: `heavy -- npm test b.test.ts` passes",
+	"- [ ] #103 Drop unused flag | check: `npm test b.test.ts` passes",
 ];
 
 test("happy path: wt new creates the lane, max-iterations = items + default retries, .ralph excluded, bundle parses", (t) => {
@@ -87,7 +87,7 @@ test("happy path: wt new creates the lane, max-iterations = items + default retr
 	assert.ok(parsed.items.every((i) => i.passes === false));
 	assert.equal(parsed.items[1].description, "#102 Rename helper");
 	assert.deepEqual(parsed.items[1].steps, ["Acceptance check: rg finds 0 uses of oldName"]);
-	assert.deepEqual(parsed.runtime_contract?.verification_gates, [{ name: "typecheck", command: "heavy -- npm run typecheck" }]);
+	assert.deepEqual(parsed.runtime_contract?.verification_gates, [{ name: "typecheck", command: "npm run typecheck" }]);
 	assert.equal(parsed.runtime_contract?.require_one_item_per_iteration, true);
 	assert.equal(parsed.runtime_contract?.require_commit, true);
 	// prompt.md carries the instructions and the lane facts, not the usage comment.

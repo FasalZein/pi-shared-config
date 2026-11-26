@@ -9,7 +9,7 @@ model: anthropic/claude-opus-5-5
 thinking: high
 allow-model-override: true
 allowed-models: anthropic/claude-opus-5-5:high, openai-codex/gpt-6.2-sol:high, openai-codex/gpt-6.2-sol:xhigh, anthropic/claude-sonnet-5-5:high, grok-cli/grok-4.7:high, grok-cli/grok-4.7:xhigh, openai-codex/gpt-6.2-astra:high, anthropic/claude-sonnet-5-5:medium
-skills: thermo-nuclear-code-quality-review, ponytail-review=manual, blast-radius=manual, data-plane
+skills: thermo-nuclear-code-quality-review, blast-radius=manual, data-plane
 mode: background
 context-warn-threshold: 80%
 spawning: false

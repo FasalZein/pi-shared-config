@@ -46,12 +46,11 @@ The `eko24ive-pi-ask.json` file configures `pi-ask`; it is not an extension. The
 
 ## Tools
 
-`bin/` holds `wt`, `worktrees-landed`, `worktrees-idle`, `ralph-lane`, `pibg`, `heavy`, `review-lint`, `issue-update`, and the helpers in `lib/`. Setup copies them to `~/.pi/agent/bin` and keeps other files in that directory.
+`bin/` holds `wt`, `worktrees-landed`, `worktrees-idle`, `ralph-lane`, `pibg`, `review-lint`, `issue-update`, and the helpers in `lib/`. Setup copies them to `~/.pi/agent/bin` and keeps other files in that directory.
 
 - The worktree tools need `git`. `gh` and `devenv` are optional: `wt` uses `gh` to check merged pull requests and `devenv` to stop the services of a finished worktree. Run `wt --help` for the commands.
-- `ralph-lane <bundle> <repo>` sets up a Ralph lane from `templates/ralph-lane-template.md`; it needs `jq` and `wt`. The `pi-ralph-loop` package runs the lane.
+- `ralph-lane <bundle> <repo>` sets up a Ralph lane from `templates/ralph-lane-template.md`; it needs `jq` and `wt`. The `pi-ralph-loop` package runs the lane. `ralph-lane --start` also opens the lane in a terminal pane and needs `herdr`, which this repository does not ship; without `--start`, it prints the commands to run yourself.
 - `pibg start <name> -- <command>`, `pibg wait <name>`, and `pibg stop <name>` run and stop named background jobs of a Pi session. It needs `perl` and works only inside a Pi bash call, where `PI_SESSION_ID` is set.
-- `heavy -- <command>` runs the command at once. It exists because some scripts and the Ralph lane template still wrap their gates in it.
 - `wt land` records the issue update that a landing owes with `issue-update`, through `lib/run-bounded`. `issue-update` keeps its records in `~/.pi/artifacts/issue-updates` and uses `gh` for the subcommands that read GitHub. They need `bash` and `perl`.
 - `review-lint <report>` checks that every P0 or P1 finding in a review report has a `Reachable` field.
 
@@ -73,7 +72,7 @@ Setup restores the shared skill lock with `npx skills experimental_install`. It 
 
 The lock includes the current 24 Matt Pocock skills. It includes `grill-me`, which remains command-only. Models cannot invoke it automatically.
 
-The setup also restores the research auxiliary set. This set includes standards, history, documentation, search, browsing, conversion, and technical-writing skills. All skills named by retained subagents are present through the lock, the link manifest, selected packages, or the local skills `build-rules`, `data-plane`, `msw`, `browser-checks`, and `agentsmd`. Agents inject `build-rules` and `data-plane`. Two agent skills, `find-standards` and `ponytail-review`, are restored as links only and are not in the lock.
+The setup also restores the research auxiliary set. This set includes standards, history, documentation, search, browsing, conversion, and technical-writing skills. All skills named by retained subagents are present through the lock, the link manifest, selected packages, or the local skills `build-rules`, `data-plane`, `msw`, `browser-checks`, `agentsmd`, `find-standards`, and `pi-session-reader`. Agents inject `build-rules` and `data-plane`. Every skill link resolves on a new machine: its skill is in the lock. The sync stops when the live setup has a link that the lock cannot restore, until the link is added to `VENDORED_SKILLS` or `EXCLUDED_LINKS` in `scripts/sync-from-live.sh`. Setup replaces an old link at a local skill path before it copies the local skill.
 
 The retired `to-prd` and `to-slices` links are not restored.
 
@@ -96,7 +95,7 @@ Skill updates outside setup, for example `npx skills update`, can overwrite the 
 
 ## Configuration behavior
 
-On a new machine, setup copies `models.json` and `settings.json`. `trust.json` is empty: the folders that the owner trusts do not exist on another machine. On an existing machine, setup preserves other personal settings but replaces these managed fields:
+On a new machine, setup copies `models.json` and `settings.json`. Setup overwrites `trust.json` on every run, also on an existing machine, with the repository copy, which is empty: the folders that the owner trusts do not exist on another machine. Add your trusted folders again after each setup run. On an existing machine, setup preserves other personal settings but replaces these managed fields:
 
 - `enabledModels`;
 - `packages`;
@@ -126,7 +125,7 @@ Run:
 ./scripts/sync-from-live.sh
 ```
 
-The sync reads the active local setup. It refreshes the ten live agent definitions, `AGENTS.md` (without lines about this Mac or tools the repository does not ship), `APPEND_SYSTEM.md`, model data, the local extensions, the tools in `bin/`, the local skills, the docs that agents read by path, the skill lock, and skill links. In agent files it replaces local package checkouts with their git packages, removes host-only extensions such as `shell-guard.ts`, and moves personal model routes to retained providers. The tests `scripts/wt-test.ts`, `scripts/worktrees-test.ts`, `scripts/env-wrap-test.ts`, `scripts/pi-tps-test.ts`, `scripts/pibg-test.ts`, and `scripts/review-lint-test.ts` are copies of the live tests that the sync does not touch; `scripts/pibg-test.ts` retries its folder cleanup, because a job's exit monitor can still write while the folder is removed. It then reapplies the exact package list and the provider and model policy. It never changes installed live files. It does not change `skill-adaptations/`.
+The sync reads the active local setup. It refreshes the ten live agent definitions, `AGENTS.md` (without lines about this Mac or tools the repository does not ship), `APPEND_SYSTEM.md`, model data, the local extensions, the tools in `bin/`, the local skills, the docs that agents read by path, the skill lock, and skill links. In agent files it replaces local package checkouts with their git packages, removes the host-only extensions listed in `NOT_SHIPPED_EXTENSIONS` in `scripts/normalize-config.py` (`shell-guard.ts`, `request-telemetry`), and moves personal model routes to retained providers. Any other local extension in an agent stops the sync with its path. It also removes private project names and owner report paths from comments in the shipped tools and extensions. The tests `scripts/wt-test.ts`, `scripts/worktrees-test.ts`, `scripts/env-wrap-test.ts`, `scripts/pi-tps-test.ts`, `scripts/pibg-test.ts`, and `scripts/review-lint-test.ts` are copies of the live tests that the sync does not touch; `scripts/pibg-test.ts` retries its folder cleanup, because a job's exit monitor can still write while the folder is removed. It then reapplies the exact package list and the provider and model policy. It never changes installed live files. It does not change `skill-adaptations/`.
 
 The sync excludes the retired `to-prd` and `to-slices` links. It keeps the repository version of `docs/workflow.md`.
 
@@ -139,3 +138,5 @@ npm run verify
 ```
 
 Verification runs the secret scan, checks package and model policy, checks agent routes, skills, and the `~/.pi/agent` paths that agents name, runs the skill adaptation tests, `scripts/skill-gate-test.ts`, and the worktree and env-wrap tests, and runs setup in an isolated home directory. The smoke test disables package, skill, and dependency network work.
+
+The last step, `scripts/check-sources.py`, needs network. It checks that every source in the skill lock and every package in `settings.json` can be read without credentials, as on a colleague's machine: an anonymous `git ls-remote` for GitHub sources (including a pinned ref), and an HTTP request for other skill sources and npm packages.

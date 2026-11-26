@@ -63,11 +63,10 @@ const STATE_KEYS = ["DIRENV_DIR", "DIRENV_FILE", "DIRENV_DIFF", "DIRENV_WATCHES"
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
-// Secret filter, owner rule 2026-11-17T13:16Z (~/.pi/artifacts/pi-pstack/owner-rules.md):
+// Secret filter, owner rule 2026-11-17T13:16Z:
 // every agent bash call runs without env names that end in one of SECRET_ENDINGS
 // (secrets.ts), so a test or build log cannot print them. SECRET_KEEP is the only
-// exception: the keys that a skill script or a pi started from bash reads
-// (evidence per name: ~/.pi/artifacts/worker/heavy-removal/report.md).
+// exception: the keys that a skill script or a pi started from bash reads.
 // Add a name here only when such a reader needs it.
 export const SECRET_KEEP = ["CONTEXT7_API_KEY", "EXA_API_KEY", "FIRECRAWL_API_KEY", "PI_IMAGEGEN_API_KEY", "TINYFISH_API_KEY", "YETA_API_KEY"] as const;
 /**

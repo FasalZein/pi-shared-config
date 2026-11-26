@@ -82,15 +82,11 @@
     },
     {
       "path": "bin/ralph-lane",
-      "purpose": "Set up a Ralph lane (pi-ralph-loop) for a decided ticket frontier; needs wt, git, jq, and heavy for its gates"
+      "purpose": "Set up a Ralph lane (pi-ralph-loop) for a decided ticket frontier; needs wt, git, and jq (--start also needs herdr)"
     },
     {
       "path": "bin/pibg",
       "purpose": "Start, wait for, and stop named background jobs of a pi session (needs perl)"
-    },
-    {
-      "path": "bin/heavy",
-      "purpose": "Pass-through wrapper: runs the command at once; kept for scripts that call it"
     },
     {
       "path": "bin/review-lint",

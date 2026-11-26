@@ -222,7 +222,7 @@ for skill in sorted(RESEARCH_SKILLS):
         lambda root, name=skill: remove_skill(root, name),
         "research skills are missing",
     )
-for skill in ("msw", "browser-checks", "build-rules", "data-plane", "agentsmd"):
+for skill in ("msw", "browser-checks", "build-rules", "data-plane", "agentsmd", "find-standards", "pi-session-reader"):
     expect_rejection(
         f"vendored skill {skill}",
         lambda root, name=skill: shutil.rmtree(root / "skills" / name),
@@ -304,8 +304,35 @@ expect_rejection(
 )
 expect_rejection(
     "host-only text in a bin tool",
-    lambda root: (root / "bin/heavy").write_text((root / "bin/heavy").read_text() + "# reach 1Password through 2password\n"),
-    "bin/heavy names a host-only item",
+    lambda root: (root / "bin/review-lint").write_text((root / "bin/review-lint").read_text() + "# reach 1Password through 2password\n"),
+    "bin/review-lint names a host-only item",
+)
+# Shipped code must not cite owner reports or name private projects (stripped by the sync).
+expect_rejection(
+    "owner report path in an extension",
+    lambda root: replace(root / "extensions/env-wrap/core.ts", "// Secret filter, owner rule 2026-11-17T13:16Z:", "// Secret filter (~/.pi/artifacts/x/owner-rules.md):"),
+    "extensions/env-wrap/core.ts cites an owner report path: ~/.pi/artifacts/x/owner-rules.md",
+)
+expect_rejection(
+    "private project name in a bin tool",
+    lambda root: replace(root / "bin/wt", "took 1 s on a large repository", "took 1 s on private-project-fixture"),
+    "bin/wt names a private project",
+)
+# Every skill link must be restorable: a lock entry for its target in the shared store.
+expect_rejection(
+    "dangling skill link",
+    lambda root: update_json(root / "skills/symlinks.json", lambda value: value["links"].__setitem__("folio", "../../../.agents/skills/folio")),  # type: ignore[index]
+    "skill link folio -> ../../../.agents/skills/folio does not resolve on a fresh machine",
+)
+expect_rejection(
+    "vendored skill also linked",
+    lambda root: update_json(root / "skills/symlinks.json", lambda value: value["links"].__setitem__("agentsmd", "../../../.agents/skills/agentsmd")),  # type: ignore[index]
+    "skill agentsmd is both a link and a vendored folder",
+)
+expect_rejection(
+    "extension names a missing skill",
+    lambda root: (root / "extensions/pi-docs-hint.ts").write_text((root / "extensions/pi-docs-hint.ts").read_text() + "// ~/.pi/agent/skills/unavailable-skill/SKILL.md\n"),
+    "extensions/pi-docs-hint.ts names ~/.pi/agent/skills/unavailable-skill/SKILL.md",
 )
 expect_rejection(
     "manifest misses a shipped file",

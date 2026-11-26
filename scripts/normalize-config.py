@@ -3,6 +3,7 @@
 """Apply the repository's portable package and model policy after a live sync."""
 
 import json
+import re
 from pathlib import Path
 
 from model_policy import RETAINED_PROVIDERS, model_allowed
@@ -39,6 +40,11 @@ LOCAL_EXTENSIONS = {
     "~/.pi/agent/extensions/morph-indicator.ts",
     "builtin:codemode",
 }
+# Live-only local extensions that agents name and the repository deliberately does not ship.
+NOT_SHIPPED_EXTENSIONS = {
+    "~/.pi/agent/extensions/shell-guard.ts",  # host policy for shell commands
+    "~/.pi/agent/packages/request-telemetry",  # owner's request telemetry
+}
 REMOVED_TOOLS = {"lsp", "ast_grep_search", "fold"}
 # Skills that the live setup installs from a local checkout. Record the portable GitHub origin instead.
 PORTABLE_SKILL_SOURCES = {
@@ -54,7 +60,15 @@ def canonical_extension(value: str) -> str | None:
     if value in LOCAL_EXTENSIONS:
         return value
     if value.startswith(("~/", "/")):
-        return LOCAL_CHECKOUT_PACKAGES.get(value.rstrip("/").rsplit("/", 1)[-1])
+        if value.rstrip("/") in NOT_SHIPPED_EXTENSIONS:
+            return None
+        package = LOCAL_CHECKOUT_PACKAGES.get(value.rstrip("/").rsplit("/", 1)[-1])
+        if package is None:
+            raise SystemExit(
+                f"unknown local extension in an agent: {value}; ship it (LOCAL_EXTENSIONS), map it to a package "
+                "(LOCAL_CHECKOUT_PACKAGES), or list it in NOT_SHIPPED_EXTENSIONS in scripts/normalize-config.py"
+            )
+        return package
     if value.startswith("git:github.com/"):
         name = value.removeprefix("git:github.com/").split("@", 1)[0]
         return PACKAGE_BY_NAME.get(name)
@@ -93,6 +107,8 @@ def normalize_agents_md() -> None:
     lines = path.read_text().splitlines(keepends=True)
     kept = [line for line in lines if not line.startswith(HOST_ONLY_AGENTS_LINES)]
     text = "".join(kept).replace("\n## This Mac\n", "\n## Environment\n")
+    # The owner's description of himself in "Communication with the user"; the rest of the section stays.
+    text = re.sub(r"^I am a junior developer[^\n]*\n\n?", "", text, flags=re.MULTILINE)
     path.write_text(remove_host_details(text))
 
 

@@ -89,7 +89,7 @@ done
 copy_dir_contents "$SCRIPT_DIR/agent-scripts" "$PI_AGENT_DIR/scripts"
 # Worktree and job tools. The copy is additive, so other tools in this directory stay.
 copy_dir_contents "$SCRIPT_DIR/bin" "$PI_AGENT_DIR/bin"
-for tool in wt worktrees-landed worktrees-idle ralph-lane pibg heavy review-lint issue-update lib/run-bounded; do
+for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/run-bounded; do
   chmod +x "$PI_AGENT_DIR/bin/$tool"
 done
 # The agent copy is additive, so remove retired roles that an older restore installed.
@@ -125,7 +125,12 @@ fi
 echo "==> Applying local skill adaptations to the shared skill store"
 python3 "$SCRIPT_DIR/scripts/skill-adaptations.py" apply --store "$HOME/.agents/skills"
 copy_file "$SCRIPT_DIR/skills/.skill-lock.json" "$HOME/.agents/.skill-lock.json"
-for skill in msw browser-checks build-rules data-plane agentsmd; do
+for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+  # An older restore linked some of these names into the shared skill store; copying through
+  # that link would write into the store's lock-managed copy, so remove the link first.
+  if [[ -L "$PI_AGENT_DIR/skills/$skill" ]]; then
+    rm "$PI_AGENT_DIR/skills/$skill"
+  fi
   copy_dir_contents "$SCRIPT_DIR/skills/$skill" "$PI_AGENT_DIR/skills/$skill"
 done
 python3 - "$SCRIPT_DIR/skills/symlinks.json" "$PI_AGENT_DIR/skills" <<'PY'

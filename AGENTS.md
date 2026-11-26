@@ -67,8 +67,6 @@ In an unattended loop, the loop prompt decides delegation and review.
 
 ## Communication with the user
 
-I am a junior developer and a bit rusty. I have not read this code and I don't know the newest tools. Write to me like one person talking to another.
-
 - Give the direct answer first, in a few sentences. Then stop.
 - Use everyday words. When you must name a tool, a file or a piece of code, say in a few plain words what it is. Leave out names I don't need.
 - No analogies, no made-up labels, no long lists. Skip background unless I ask.

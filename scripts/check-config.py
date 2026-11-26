@@ -2,6 +2,7 @@
 # pyright: reportAny=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnusedCallResult=false
 """Check the portable Pi configuration policy."""
 
+import hashlib
 import json
 import os
 import re
@@ -33,7 +34,7 @@ ALLOWED_AGENT_EXTENSIONS = set(EXPECTED_PACKAGES) | {"builtin:codemode"} | {
     for name in EXPECTED_EXTENSION_FILES
     if name.endswith(".ts") and "/" not in name or name == "env-wrap/index.ts"
 }
-VENDORED_SKILLS = {"msw", "browser-checks", "build-rules", "data-plane", "agentsmd"}
+VENDORED_SKILLS = {"msw", "browser-checks", "build-rules", "data-plane", "agentsmd", "find-standards", "pi-session-reader"}
 EXPECTED_PROVIDERS = set(RETAINED_PROVIDERS)
 FORBIDDEN_TOOLS = {"lsp", "ast_grep_search", "fold"}
 MATT_POCOCK_SKILLS = {
@@ -47,7 +48,7 @@ RESEARCH_SKILLS = {
     "find-standards", "why", "context7", "exa", "firecrawl", "tinyfish",
     "convert-documents-to-markdown", "technical-writing",
 }
-EXPECTED_UNLOCKED_AGENT_SKILLS = {"find-standards", "ponytail-review"}
+EXPECTED_UNLOCKED_AGENT_SKILLS: set[str] = set()
 errors: list[str] = []
 
 
@@ -130,6 +131,12 @@ if not RESEARCH_SKILLS <= available_skills:
     fail(f"research skills are missing: {sorted(RESEARCH_SKILLS - available_skills)}")
 if vendor_skills != VENDORED_SKILLS:
     fail(f"vendored local skills must be exactly {sorted(VENDORED_SKILLS)}: {sorted(vendor_skills)}")
+# Every skill link resolves on a fresh machine: the lock restores its target in the shared store.
+for name, destination in symlink_manifest.get("links", {}).items():
+    if name not in locked_skills or destination != f"../../../.agents/skills/{name}":
+        fail(f"skill link {name} -> {destination} does not resolve on a fresh machine (no lock entry for it in the shared store)")
+    if name in vendor_skills:
+        fail(f"skill {name} is both a link and a vendored folder")
 if {"to-prd", "to-slices"} & symlinked_skills:
     fail("retired to-prd or to-slices skill links are present")
 metadata = json.loads((ROOT / "skills/managed-metadata.json").read_text())
@@ -163,16 +170,21 @@ if unlocked_agent_skills != EXPECTED_UNLOCKED_AGENT_SKILLS:
 # Every ~/.pi/agent path that a shipped instruction file names exists in the restored setup:
 # docs, templates, bin, extensions, and agent scripts as repository files, skills by name.
 AGENT_PATH = re.compile(r"~/\.pi/agent/([A-Za-z0-9._/-]*[A-Za-z0-9_-])")
+# Folders that Pi itself creates at run time.
+RUNTIME_DIRS = {"sessions"}
 SHIPPED_DIRS = {"docs": "docs", "templates": "templates", "bin": "bin", "extensions": "extensions", "scripts": "agent-scripts"}
 instruction_files = [
     *agent_dir.glob("*.md"), ROOT / "AGENTS.md", ROOT / "APPEND_SYSTEM.md",
     *(ROOT / "skills").glob("*/**/*.md"), *(ROOT / "templates").glob("*.md"), *(ROOT / "docs").glob("*.md"),
+    *(ROOT / "extensions").rglob("*.ts"), *(path for path in (ROOT / "bin").rglob("*") if path.is_file()),
 ]
 for path in instruction_files:
     for reference in AGENT_PATH.findall(path.read_text()):
         top, _, rest = reference.partition("/")
         if top == "skills":
             resolved = rest.split("/", 1)[0] in available_skills
+        elif top in RUNTIME_DIRS:
+            resolved = True
         elif top in SHIPPED_DIRS:
             resolved = (ROOT / SHIPPED_DIRS[top] / rest).exists()
         else:
@@ -196,7 +208,7 @@ for path in sorted(extensions_root.rglob("*.ts")):
 
 # The tools that setup.sh installs into ~/.pi/agent/bin.
 BIN_FILES = [
-    "wt", "worktrees-landed", "worktrees-idle", "ralph-lane", "pibg", "heavy", "review-lint", "issue-update",
+    "wt", "worktrees-landed", "worktrees-idle", "ralph-lane", "pibg", "review-lint", "issue-update",
     "lib/worktree-procs.sh", "lib/run-bounded", "lib/issue-update.sh",
 ]
 bin_entries = {str(path.relative_to(ROOT / "bin")) for path in (ROOT / "bin").rglob("*") if path.is_file()}
@@ -206,11 +218,30 @@ for name in (name for name in BIN_FILES if not name.endswith(".sh")):
     if not os.access(ROOT / "bin" / name, os.X_OK):
         fail(f"bin/{name} must be executable")
 HOST_ONLY_TOOL_TEXT = ("1Password", "2password", "op://", "/Users/", "darwin-rebuild")
-for name in sorted(bin_entries):
-    text = (ROOT / "bin" / name).read_text()
+# An owner report path (a .md file under ~/.pi/artifacts) means nothing on another machine.
+OWNER_REPORT = re.compile(r"~/\.pi/artifacts/[^\s()`'\"]+\.md")
+# Private project names, stored as sha256 of the lowercase word so this file does not publish them.
+PRIVATE_NAME_HASHES = {
+    "982974c357df7be0b98501c1f837f1844917a2f30ee656af276e052968a472b5",  # private-project-fixture: the word that scripts/policy-matrix-test.py injects
+    "d4297f44f86b17444d8bd3f4697d9b43d1b3aacdedc62d6dfb6a3d743c6541d6",
+    "0ce2bf6609ec81ed38f42f46b1b0dae0bd845a6b73d03487e30528e268cdd07b",
+    "afceb5026e8b8d86f1d0498f6966a8729e4ef87362f81d120c0c76faf1106309",
+}
+shipped_code = [
+    *(ROOT / "bin" / name for name in sorted(bin_entries)),
+    *(path for path in sorted(extensions_root.rglob("*")) if path.is_file()),
+]
+for path in shipped_code:
+    text = path.read_text()
+    relative = path.relative_to(ROOT)
     for phrase in HOST_ONLY_TOOL_TEXT:
         if phrase in text:
-            fail(f"bin/{name} names a host-only item: {phrase!r}")
+            fail(f"{relative} names a host-only item: {phrase!r}")
+    for report in OWNER_REPORT.findall(text):
+        fail(f"{relative} cites an owner report path: {report}")
+    for word in set(re.findall(r"[a-z0-9][a-z0-9-]*[a-z0-9]", text.lower())):
+        if hashlib.sha256(word.encode()).hexdigest() in PRIVATE_NAME_HASHES:
+            fail(f"{relative} names a private project (sha256 {hashlib.sha256(word.encode()).hexdigest()[:12]})")
 
 manifest = json.loads((ROOT / "extension-manifest.json").read_text())
 manifest_files = {entry["path"] for entry in manifest.get("portableFiles", [])}

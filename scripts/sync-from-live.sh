@@ -24,10 +24,14 @@ SYNC_DIRS=(templates themes oxlint)
 LIVE_AGENTS=(architect cleaner design-builder design github hardener researcher reviewer scout worker)
 # Tools that setup.sh installs into ~/.pi/agent/bin.
 # wt land calls issue-update through lib/run-bounded, so both ship with it.
-BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane pibg heavy review-lint issue-update
+BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update
   lib/worktree-procs.sh lib/run-bounded lib/issue-update.sh)
 # Local skill directories (not links) that agents name or inject.
-VENDORED_SKILLS=(msw browser-checks build-rules data-plane agentsmd)
+# find-standards (researcher) and pi-session-reader (named by pi-docs-hint.ts) are live links to
+# unlocked folders in the skill store; the repository ships them as local copies.
+VENDORED_SKILLS=(msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader)
+# Live skill links that a fresh machine cannot restore (no lock entry) and that no shipped file needs.
+EXCLUDED_LINKS=(to-prd to-slices resolving-merge-conflicts design-md press-cli folio ponytail-review tidy)
 # Live docs that shipped agents read by path (~/.pi/agent/docs/...). docs/workflow.md stays curated.
 DOC_FILES=(GLOSSARY.md agent-docs-review.md break-review.md crap-pipelines.md data-audit-review.md
   mutation-pipelines.md plan-review-gaps.md research-review.md security-review.md)
@@ -115,6 +119,37 @@ for file in "${EXTENSION_FILES[@]}" env-wrap/core.ts ts-gate.ts shell-guard.ts; 
   require_path "$SOURCE_DIR/extensions/$file"
 done
 
+# Build the skill link manifest first: an unrestorable live link stops the sync before it changes any file.
+links_manifest="$(mktemp)"
+trap 'rm -f "$links_manifest"' EXIT
+python3 - "$SOURCE_DIR/skills" "$links_manifest" "$SKILL_STORE_DIR/.skill-lock.json" "${EXCLUDED_LINKS[*]}" "${VENDORED_SKILLS[*]}" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+locked = set(json.loads(Path(sys.argv[3]).read_text())["skills"])
+excluded = set(sys.argv[4].split())
+vendored = set(sys.argv[5].split())
+links = {}
+unrestorable = []
+for entry in sorted(source.iterdir(), key=lambda path: path.name):
+    if not entry.is_symlink() or entry.name in excluded or entry.name in vendored:
+        continue
+    if entry.name not in locked:
+        unrestorable.append(f"{entry.name} -> {os.readlink(entry)}")
+        continue
+    links[entry.name] = os.readlink(entry)
+if unrestorable:
+    raise SystemExit(
+        "Live skill links without a skill lock entry (a fresh machine cannot restore them); "
+        "add each to VENDORED_SKILLS or EXCLUDED_LINKS in scripts/sync-from-live.sh: " + ", ".join(unrestorable)
+    )
+target.write_text(json.dumps({"version": 1, "links": links}, indent=2) + "\n")
+PY
+
 echo "Syncing Pi configuration from $SOURCE_DIR"
 
 for file in "${ROOT_FILES[@]}"; do
@@ -156,45 +191,18 @@ for tool in "${BIN_FILES[@]}"; do
   grep -v '^# Approved proposal: ~/.pi/artifacts/' "$SOURCE_DIR/bin/$tool" > "$REPO_DIR/bin/$tool"
   chmod "$(stat -f %Lp "$SOURCE_DIR/bin/$tool")" "$REPO_DIR/bin/$tool"
 done
-# The live heavy header names private projects and host rules; ship its usage line only.
-python3 - "$REPO_DIR/bin/heavy" <<'PY'
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-lines = path.read_text().splitlines(keepends=True)
-assert lines[0].startswith("#!") and lines[1].startswith("# heavy:"), "unexpected heavy header"
-body = 2
-while body < len(lines) and lines[body].startswith("#"):
-    body += 1
-note = "# Kept so that scripts that wrap their gates in `heavy -- <command>` keep working.\n"
-path.write_text("".join(lines[:2]) + note + "".join(lines[body:]))
-PY
 
 skill_stage="$(mktemp -d)"
-trap 'rm -rf "$skill_stage"' EXIT
+trap 'rm -rf "$skill_stage" "$links_manifest"' EXIT
 for skill in "${VENDORED_SKILLS[@]}"; do
+  # A trailing slash makes rsync copy the folder behind a live skill link.
   sync_dir "$SOURCE_DIR/skills/$skill" "$skill_stage/$skill"
 done
 cp "$SKILL_STORE_DIR/.skill-lock.json" "$skill_stage/.skill-lock.json"
 copy_metadata="$REPO_DIR/skills/managed-metadata.json"
 require_path "$copy_metadata"
 cp "$copy_metadata" "$skill_stage/managed-metadata.json"
-python3 - "$SOURCE_DIR/skills" "$skill_stage/symlinks.json" <<'PY'
-import json
-import os
-import sys
-from pathlib import Path
-
-source = Path(sys.argv[1])
-target = Path(sys.argv[2])
-links = {
-    entry.name: os.readlink(entry)
-    for entry in sorted(source.iterdir(), key=lambda path: path.name)
-    if entry.is_symlink() and entry.name not in {"to-prd", "to-slices", "resolving-merge-conflicts"}
-}
-target.write_text(json.dumps({"version": 1, "links": links}, indent=2) + "\n")
-PY
+cp "$links_manifest" "$skill_stage/symlinks.json"
 rsync -a --delete "$skill_stage/" "$REPO_DIR/skills/"
 
 rm -rf "$REPO_DIR/extensions"
@@ -223,6 +231,25 @@ header = (
     "// scripts/sync-from-live.sh; do not edit here.\n\n"
 )
 open(sys.argv[2], "w").write(header + text[start:end] + "\n")
+PY
+
+# Shipped tool and extension comments name private projects and owner report paths; state them generally.
+python3 - "$REPO_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+for path in [*(root / "bin").rglob("*"), *(root / "extensions").rglob("*.ts")]:
+    if not path.is_file():
+        continue
+    text = path.read_text()
+    new = text.replace("took 1 s on gii-atlas", "took 1 s on a large repository")
+    # A parenthetical that cites an owner report (~/.pi/artifacts/<...>.md) is removed whole.
+    new = re.sub(r"\n// \([^()\n]*~/\.pi/artifacts/[^()\s]+\.md\)(?=[.:])", "", new)
+    new = re.sub(r" \([^()\n]*~/\.pi/artifacts/[^()\s]+\.md\)", "", new)
+    if new != text:
+        path.write_text(new)
 PY
 
 python3 "$SCRIPT_DIR/normalize-config.py"

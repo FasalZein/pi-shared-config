@@ -38,6 +38,11 @@ cat > "$TARGET/settings.json" <<'JSON'
 }
 JSON
 
+# An older restore linked agentsmd into the shared store; setup must replace the link, not write through it.
+mkdir -p "$SHARED_SKILLS/agentsmd" "$TARGET/skills"
+printf 'store copy\n' > "$SHARED_SKILLS/agentsmd/SKILL.md"
+ln -s ../../../.agents/skills/agentsmd "$TARGET/skills/agentsmd"
+
 HOME="$TEST_HOME" \
 PI_AGENT_DIR="$TARGET" \
 PATH="$NETWORK_GUARD_BIN:$PATH" \
@@ -71,17 +76,20 @@ for file in pi-tps.ts skill-gate.ts base64-scrub.ts pi-docs-hint.ts ts-gate.ts m
 done
 test ! -e "$TARGET/extensions/shell-guard.ts"
 test "$(find "$TARGET/extensions" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "9"
-for tool in wt worktrees-landed worktrees-idle ralph-lane pibg heavy review-lint issue-update lib/run-bounded; do
+for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/run-bounded; do
   test -x "$TARGET/bin/$tool"
 done
 test -f "$TARGET/bin/lib/worktree-procs.sh"
 test -f "$TARGET/bin/lib/issue-update.sh"
 test -f "$TARGET/bin/host-tool"
 "$TARGET/bin/wt" --help | grep -q "wt land"
-"$TARGET/bin/heavy" -- true
-for skill in msw browser-checks build-rules data-plane agentsmd; do
+test ! -e "$TARGET/bin/heavy"
+for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
   test -f "$TARGET/skills/$skill/SKILL.md"
 done
+test ! -L "$TARGET/skills/agentsmd"
+cmp <(printf 'store copy\n') "$SHARED_SKILLS/agentsmd/SKILL.md"
+cmp "$REPO_DIR/skills/agentsmd/SKILL.md" "$TARGET/skills/agentsmd/SKILL.md"
 test ! -e "$TARGET/skills/bro"
 test ! -e "$TARGET/skills/cmux"
 # Every agent extension is a package from settings.json, a builtin, or a file in the restored extensions directory.
@@ -225,6 +233,12 @@ cat > "$NORMALIZE_ROOT/AGENTS.md" <<'EOF_AGENTS'
 - macOS tools are BSD: use `sed -i ''`.
 - Use `ast-grep` for syntax-aware search.
 
+## Communication with the user
+
+I am a junior developer and a bit rusty.
+
+- Give the direct answer first.
+
 Verified code: `bin/wt` in ~/.pi/agent.
 
 ## This Mac
@@ -274,7 +288,7 @@ cat > "$NORMALIZE_ROOT/agents/scout.md" <<'EOF_AGENT'
 model: grok-cli/grok-4.7
 llm-as-a-verifier-model: anthropic/claude-opus-5
 allowed-models: anthropic/claude-opus-5, grok-cli/grok-4.7:high, explabs/claude-opus-5.5, grok-cli/claude-x, grok-cli/, cursor/grok-code-fast-1
-extensions: ~/.pi/agent/extensions/pi-tps.ts, git:github.com/edxeth/pi-claude-auth@old, git:github.com/edxeth/pi-subagents@old, git:github.com/edxeth/pi-tasks@old, npm:@howaboua/pi-codex-conversion@old, ~/.pi/agent/extensions/env-wrap/index.ts, ~/.pi/agent/extensions/shell-guard.ts, git:github.com/edxeth/pi-better-skills@old, npm:@eko24ive/pi-ask@old, npm:eko24ive/pi-ask@old, npm:pi-fancy-footer@old, git:github.com/edxeth/pi-ralph-loop@old, npm:pi-grok-cli@old, npm:rejected@1, ~/code/pi-ext/pi-markdown-blocks, /home/someone/pi/pi-emphasis/, ~/code/pi-ext/pi-ask, ~/.pi/agent/packages/request-telemetry, builtin:codemode, ~/.pi/agent/extensions/ts-gate.ts, ~/.pi/agent/extensions/base64-scrub.ts, ~/.pi/agent/extensions/pi-docs-hint.ts, ~/.pi/agent/extensions/morph-indicator.ts, ~/code/pi-ext/pi-unknown
+extensions: ~/.pi/agent/extensions/pi-tps.ts, git:github.com/edxeth/pi-claude-auth@old, git:github.com/edxeth/pi-subagents@old, git:github.com/edxeth/pi-tasks@old, npm:@howaboua/pi-codex-conversion@old, ~/.pi/agent/extensions/env-wrap/index.ts, ~/.pi/agent/extensions/shell-guard.ts, git:github.com/edxeth/pi-better-skills@old, npm:@eko24ive/pi-ask@old, npm:eko24ive/pi-ask@old, npm:pi-fancy-footer@old, git:github.com/edxeth/pi-ralph-loop@old, npm:pi-grok-cli@old, npm:rejected@1, ~/code/pi-ext/pi-markdown-blocks, /home/someone/pi/pi-emphasis/, ~/code/pi-ext/pi-ask, ~/.pi/agent/packages/request-telemetry, builtin:codemode, ~/.pi/agent/extensions/ts-gate.ts, ~/.pi/agent/extensions/base64-scrub.ts, ~/.pi/agent/extensions/pi-docs-hint.ts, ~/.pi/agent/extensions/morph-indicator.ts
  tools: unchanged
 tools: read,lsp,ast_grep_search,fold,bash
 ---
@@ -321,7 +335,6 @@ assert "shell-guard" not in agent
 assert "pi-codex-conversion" not in agent
 assert "pi-tasks" not in agent
 assert "request-telemetry" not in agent
-assert "pi-unknown" not in agent
 assert "~/code" not in agent and "/home/someone" not in agent
 assert agent.count("git:github.com/FasalZein/pi-subagents@feat/context-rework") == 1
 assert agent.count("git:github.com/FasalZein/pi-ask") == 1
@@ -331,6 +344,7 @@ for kept in ("builtin:codemode", "~/.pi/agent/extensions/ts-gate.ts", "~/.pi/age
 guidelines = (root / "AGENTS.md").read_text()
 assert guidelines == (
     "# Global Agent Guidelines\n\n- GitHub: `gh` CLI is installed and authenticated.\n- Use `ast-grep` for syntax-aware search.\n"
+    "\n## Communication with the user\n\n- Give the direct answer first.\n"
     "\n\n## Environment\n\n- Reports go to `~/.pi/artifacts`.\n"
 ), repr(guidelines)
 assert "an llm-as-a-verifier launch" in (root / "agent-scripts/provision-llm-verifier-venv.sh").read_text()
@@ -392,6 +406,19 @@ EOF_AGENT
   grep -q "no Claude, GPT, or grok-cli replacement specified" "$NORMALIZE_ROOT/error"
 done
 
+# An unknown local extension fails the sync with its path; a listed not-shipped one is dropped.
+cat > "$NORMALIZE_ROOT/agents/worker.md" <<'EOF_AGENT'
+---
+model: anthropic/claude-opus-5
+extensions: ~/.pi/agent/extensions/shell-guard.ts, ~/code/pi-ext/pi-unknown, builtin:codemode
+---
+EOF_AGENT
+if python3 "$NORMALIZE_ROOT/scripts/normalize-config.py" >"$NORMALIZE_ROOT/error" 2>&1; then
+  echo "normalizer unexpectedly dropped an unknown local extension" >&2
+  exit 1
+fi
+grep -q "unknown local extension in an agent: ~/code/pi-ext/pi-unknown" "$NORMALIZE_ROOT/error"
+
 SYNC_REPO="$TEST_HOME/sync-repo"
 SYNC_HOME="$TEST_HOME/live-home"
 LIVE_AGENT="$SYNC_HOME/.pi/agent"
@@ -409,7 +436,7 @@ done
 for agent in architect cleaner design-builder design github hardener researcher reviewer scout worker; do
   cp "$SYNC_REPO/agents/$agent.md" "$LIVE_AGENT/agents/$agent.md"
 done
-for skill in msw browser-checks build-rules data-plane agentsmd; do
+for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
   cp -R "$SYNC_REPO/skills/$skill" "$LIVE_AGENT/skills/$skill"
 done
 mkdir -p "$LIVE_AGENT/skills/emil-prototype"
@@ -430,6 +457,8 @@ target = Path(sys.argv[2])
 for name, destination in manifest["links"].items():
     os.symlink(destination, target / name)
 os.symlink("/tmp/retired-prd", target / "to-prd")
+# Live links with no lock entry: excluded by name, or shipped as a vendored copy.
+os.symlink("../../../.agents/skills/folio", target / "folio")
 os.symlink("/tmp/retired-slices", target / "to-slices")
 PY
 for file in env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts lib/env.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts; do
@@ -440,14 +469,16 @@ sed 's#"./env-wrap/shell-segments.ts"#"./shell-guard.ts"#' "$SYNC_REPO/extension
 printf '// host only\n' > "$LIVE_AGENT/extensions/child-ledger.ts"
 # Live core.ts imports the parser from shell-guard.ts; the sync must redirect it to shell-segments.ts.
 sed 's#"./shell-segments.ts"#"../shell-guard.ts"#' "$SYNC_REPO/extensions/env-wrap/core.ts" > "$LIVE_AGENT/extensions/env-wrap/core.ts"
+# The live core.ts cites an owner report; the sync removes the citation.
+sed -i '' 's#owner rule 2026-11-17T13:16Z:#owner rule 2026-11-17T13:16Z (~/.pi/artifacts/x/owner-rules.md):#' "$LIVE_AGENT/extensions/env-wrap/core.ts"
+grep -q 'artifacts/x/owner-rules.md' "$LIVE_AGENT/extensions/env-wrap/core.ts"
 { printf 'export const guardMarker = true;\n\n'; sed 1,3d "$SYNC_REPO/extensions/env-wrap/shell-segments.ts"; printf '\nexport function blockReason() {\n\treturn "host policy";\n}\n'; } > "$LIVE_AGENT/extensions/shell-guard.ts"
 for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/worktree-procs.sh lib/run-bounded lib/issue-update.sh; do
   { [ "$tool" = wt ] && printf '# Approved proposal: ~/.pi/artifacts/parent/x.md\n'; cat "$SYNC_REPO/bin/$tool"; } > "$LIVE_AGENT/bin/$tool"
   chmod "$(stat -f %Lp "$SYNC_REPO/bin/$tool")" "$LIVE_AGENT/bin/$tool"
 done
-# Live heavy carries a header that names private projects; the sync keeps only its usage line.
-{ sed -n 1,2p "$SYNC_REPO/bin/heavy"; printf '# Why it exists: private-project scripts call it.\n# owner rule 2026-11-17\n'; sed 1,3d "$SYNC_REPO/bin/heavy"; } > "$LIVE_AGENT/bin/heavy"
-chmod 755 "$LIVE_AGENT/bin/heavy"
+# The live bin may still hold heavy; the sync must not ship it.
+printf '#!/bin/sh\nexec "$@"\n' > "$LIVE_AGENT/bin/heavy"
 printf '#!/bin/sh\n' > "$LIVE_AGENT/bin/agent-browser"
 printf 'live suite runner\n' > "$LIVE_AGENT/scripts/check.sh"
 printf '// live pi-tps marker\n' > "$LIVE_AGENT/extensions/pi-tps.ts"
@@ -469,7 +500,7 @@ done
 for agent in architect cleaner design-builder design github hardener researcher reviewer scout worker; do
   printf '\nLive agent marker: %s.\n' "$agent" >> "$LIVE_AGENT/agents/$agent.md"
 done
-for skill in msw browser-checks build-rules data-plane agentsmd; do
+for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
   printf 'live %s\n' "$skill" > "$LIVE_AGENT/skills/$skill/live-sync-marker"
 done
 python3 - "$LIVE_AGENT/settings.json" "$LIVE_AGENT/models.json" "$LIVE_AGENT/agents/scout.md" <<'PY'
@@ -510,6 +541,18 @@ fi
 grep -q "Missing required source: $LIVE_AGENT/models.json" "$TEST_HOME/sync-error"
 mv "$LIVE_AGENT/models.json.missing" "$LIVE_AGENT/models.json"
 
+# A live link that is neither locked, vendored, nor excluded stops the sync before it changes a file.
+ln -s ../../../.agents/skills/brand-new "$LIVE_AGENT/skills/brand-new"
+SYNC_BEFORE="$TEST_HOME/sync-before"
+rsync -a "$SYNC_REPO/" "$SYNC_BEFORE/"
+if bash "$SYNC_REPO/scripts/sync-from-live.sh" "$LIVE_AGENT" >"$TEST_HOME/sync-error" 2>&1; then
+  echo "live sync unexpectedly accepted an unrestorable skill link" >&2
+  exit 1
+fi
+grep -q "Live skill links without a skill lock entry.*brand-new" "$TEST_HOME/sync-error"
+diff -r "$SYNC_BEFORE" "$SYNC_REPO" >/dev/null
+rm "$LIVE_AGENT/skills/brand-new"
+
 METADATA_BEFORE="$TEST_HOME/managed-metadata.before.json"
 cp "$SYNC_REPO/skills/managed-metadata.json" "$METADATA_BEFORE"
 LIVE_MODELS_BEFORE="$TEST_HOME/live-models.before.json"
@@ -545,7 +588,7 @@ cmp "$LIVE_AGENT/scripts/live-script" "$SYNC_REPO/agent-scripts/live-script"
 for agent in architect cleaner design-builder design github hardener researcher reviewer scout worker; do
   grep -q "Live agent marker: $agent" "$SYNC_REPO/agents/$agent.md"
 done
-for skill in msw browser-checks build-rules data-plane agentsmd; do
+for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
   cmp "$LIVE_AGENT/skills/$skill/live-sync-marker" "$SYNC_REPO/skills/$skill/live-sync-marker"
 done
 cmp "$LIVE_AGENT/extensions/pi-tps.ts" "$SYNC_REPO/extensions/pi-tps.ts"
@@ -564,8 +607,9 @@ for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue
   cmp <(grep -v '^# Approved proposal' "$LIVE_AGENT/bin/$tool") "$SYNC_REPO/bin/$tool"
   test "$(stat -f %Lp "$LIVE_AGENT/bin/$tool")" = "$(stat -f %Lp "$SYNC_REPO/bin/$tool")"
 done
-cmp "$REPO_DIR/bin/heavy" "$SYNC_REPO/bin/heavy"
-! grep -q 'private-project\|owner rule' "$SYNC_REPO/bin/heavy"
+test ! -e "$SYNC_REPO/bin/heavy"
+! grep -q 'artifacts/x/owner-rules.md' "$SYNC_REPO/extensions/env-wrap/core.ts"
+grep -q 'owner rule 2026-11-17T13:16Z:' "$SYNC_REPO/extensions/env-wrap/core.ts"
 test ! -e "$SYNC_REPO/bin/agent-browser"
 cmp "$LIVE_AGENT/extensions/skill-gate.ts" "$SYNC_REPO/extensions/skill-gate.ts"
 cmp "$LIVE_AGENT/extensions/eko24ive-pi-ask.json" "$SYNC_REPO/extensions/eko24ive-pi-ask.json"
@@ -615,9 +659,9 @@ manifest = json.loads(Path(sys.argv[2]).read_text())
 if manifest.get("version") != 1:
     raise SystemExit("live sync wrote the wrong skill-link manifest version")
 links = manifest["links"]
-if "design-md" not in links:
+if "to-spec" not in links:
     raise SystemExit("live sync did not retain an active skill link")
-if {"to-prd", "to-slices"} & links.keys():
+if {"to-prd", "to-slices", "folio"} & links.keys():
     raise SystemExit("live sync retained a retired skill link")
 PY
 
