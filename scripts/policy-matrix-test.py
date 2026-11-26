@@ -326,6 +326,11 @@ expect_rejection(
     "skill lock entry statechart uses the private FasalZein/pi-pstack source",
 )
 expect_rejection(
+    "unpinned adapted skill",
+    lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"]["to-spec"].pop("commit")),  # type: ignore[index]
+    "skill adaptation to-spec has no pinned commit in the skill lock",
+)
+expect_rejection(
     "dangling skill link",
     lambda root: update_json(root / "skills/symlinks.json", lambda value: value["links"].__setitem__("folio", "../../../.agents/skills/folio")),  # type: ignore[index]
     "skill link folio -> ../../../.agents/skills/folio does not resolve on a fresh machine",

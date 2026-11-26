@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_PI_PACKAGES="${INSTALL_PI_PACKAGES:-true}"
 INSTALL_CONFIG_DEPENDENCIES="${INSTALL_CONFIG_DEPENDENCIES:-true}"
 RESTORE_MANAGED_SKILLS="${RESTORE_MANAGED_SKILLS:-true}"
+# The skills CLI version whose project lock format scripts/skill-lock-to-local.py writes.
+SKILLS_CLI="skills@1.9.0"
 
 copy_file() {
   local src="$1"
@@ -38,9 +40,9 @@ restore_managed_skills() {
     had_lock=true
   fi
 
-  cp "$SCRIPT_DIR/skills/.skill-lock.json" "$home_lock"
+  python3 "$SCRIPT_DIR/scripts/skill-lock-to-local.py" "$SCRIPT_DIR/skills/.skill-lock.json" "$home_lock"
   set +e
-  (cd "$HOME" && npx --yes skills experimental_install)
+  (cd "$HOME" && npx --yes "$SKILLS_CLI" experimental_install)
   result=$?
   set -e
 
@@ -155,7 +157,9 @@ PY
 
 if [[ "$INSTALL_PI_PACKAGES" == "true" ]] && command -v pi >/dev/null 2>&1; then
   echo "==> Reconciling Pi packages from settings.json"
-  pi update --extensions 2>/dev/null || echo "    Pi will retry package installation on its next start"
+  # pi reads its agent folder from PI_CODING_AGENT_DIR; set it, so a value inherited from a running
+  # Pi session cannot send the update to another agent folder.
+  PI_CODING_AGENT_DIR="$PI_AGENT_DIR" pi update --extensions || echo "    Pi will retry package installation on its next start"
 else
   echo "==> Skipping Pi package reconciliation"
 fi

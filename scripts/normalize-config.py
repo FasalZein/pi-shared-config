@@ -201,6 +201,46 @@ def normalize_pstack_mirror() -> None:
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def pin_adapted_skills() -> None:
+    """Pin each adapted skill to the upstream commit whose folder tree is the locked skillFolderHash.
+
+    skill-adaptations/ only accepts the supported upstream copy, so an unpinned restore that takes a
+    newer upstream would fail setup. SKILL_SOURCE_URL_<owner>_<repo> replaces a clone URL in tests.
+    """
+    path = ROOT / "skills" / ".skill-lock.json"
+    data = json.loads(path.read_text())
+    adapted = json.loads((ROOT / "skill-adaptations" / "manifest.json").read_text())["skills"]
+    by_source: dict[str, list[str]] = {}
+    for name in adapted:
+        entry = data["skills"].get(name)
+        if entry is not None and entry.get("sourceType") == "github":
+            by_source.setdefault(entry["source"], []).append(name)
+    changed = False
+    for source, names in sorted(by_source.items()):
+        variable = "SKILL_SOURCE_URL_" + re.sub(r"[^A-Za-z0-9]", "_", source)
+        url = os.environ.get(variable, f"https://github.com/{source}.git")
+        with tempfile.TemporaryDirectory(prefix="skill-pin-") as clone:
+            git("clone", "--quiet", "--filter=blob:none", "--no-checkout", url, clone)
+            for name in sorted(names):
+                entry = data["skills"][name]
+                folder = entry["skillPath"].rsplit("/", 1)[0]
+                if entry.get("commit") and git("rev-parse", f"{entry['commit']}:{folder}", cwd=clone) == entry["skillFolderHash"]:
+                    continue
+                pinned = None
+                for commit in git("log", "--format=%H", "HEAD", "--", folder, cwd=clone).splitlines():
+                    if git("rev-parse", f"{commit}:{folder}", cwd=clone) == entry["skillFolderHash"]:
+                        pinned = commit
+                        break
+                if pinned is None:
+                    raise SystemExit(
+                        f"no commit of {source} has the locked folder {folder} ({entry['skillFolderHash']}) of the adapted skill {name}"
+                    )
+                entry["commit"] = pinned
+                changed = True
+    if changed:
+        path.write_text(json.dumps(data, indent=2) + "\n")
+
+
 def allowed_models(provider: str, models: list[dict[str, object]]) -> list[dict[str, object]]:
     return [model for model in models if model_allowed(str(model["id"]), provider=provider)]
 
@@ -362,5 +402,6 @@ normalize_agents_md()
 normalize_agent_scripts()
 normalize_skill_lock()
 normalize_pstack_mirror()
+pin_adapted_skills()
 normalize_models()
 normalize_agents()

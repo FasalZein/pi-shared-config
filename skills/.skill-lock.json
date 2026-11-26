@@ -323,7 +323,8 @@
       "skillFolderHash": "136b9651747cfccbfbb7c50a6b0dfb757e7547d2",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-07-08T15:41:15.321Z",
-      "updatedAt": "2026-10-05T06:38:58.900Z"
+      "updatedAt": "2026-10-05T06:38:58.900Z",
+      "commit": "5c89081d4bbeb3d039a42093653f90bb698d780e"
     },
     "wayfinder": {
       "source": "mattpocock/skills",
@@ -423,7 +424,8 @@
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "skillFolderHash": "aafaabf96fa3945d8a4069317a7a6d36b7169670",
       "installedAt": "2026-08-03T09:08:31.114Z",
-      "updatedAt": "2026-10-17T14:18:28.104Z"
+      "updatedAt": "2026-10-17T14:18:28.104Z",
+      "commit": "5b7cade4d68947f34dae71326a0ce89f09e22c9c"
     },
     "to-tickets": {
       "source": "mattpocock/skills",
@@ -432,7 +434,8 @@
       "skillPath": "skills/engineering/to-tickets/SKILL.md",
       "skillFolderHash": "2dee20ad722a31c04ededf9f2d83842473573045",
       "installedAt": "2026-08-03T09:08:31.115Z",
-      "updatedAt": "2026-10-17T14:18:30.385Z"
+      "updatedAt": "2026-10-17T14:18:30.385Z",
+      "commit": "9e2abf8611a345efbf779aacb171cff015bcdeb6"
     },
     "remotion-best-practices": {
       "source": "remotion-dev/skills",

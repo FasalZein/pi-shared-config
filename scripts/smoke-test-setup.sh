@@ -153,11 +153,46 @@ fi
 grep -q "to-tickets/SKILL.md matches neither the supported upstream" "$DRIFT_HOME/output"
 diff -r "$DRIFT_HOME/skills-before" "$DRIFT_HOME/.agents/skills"
 
+# setup hands the skills CLI a version 2 project lock converted from the shipped global lock.
+EXPECTED_LOCAL_LOCK="$TEST_HOME/expected-skills-lock.json"
+python3 "$REPO_DIR/scripts/skill-lock-to-local.py" "$REPO_DIR/skills/.skill-lock.json" "$EXPECTED_LOCAL_LOCK"
+python3 - "$REPO_DIR/skills/.skill-lock.json" "$EXPECTED_LOCAL_LOCK" <<'PY'
+import json
+import sys
+
+# The project lock contract of skills@1.9.0 (readLocalLock, runInstallFromLock): version 2, and per
+# entry a source and sourceType, the pinned commit as "commit", skillPath for the folder. No
+# computedHash: a present but foreign hash makes the CLI report the skill as modified.
+global_lock = json.load(open(sys.argv[1]))["skills"]
+local = json.load(open(sys.argv[2]))
+assert local["version"] == 2, local["version"]
+assert set(local["skills"]) == set(global_lock), "every locked skill is restored"
+for name, entry in local["skills"].items():
+    source = global_lock[name]
+    assert entry["source"] == source["source"] and entry["sourceType"] == source["sourceType"], name
+    assert "computedHash" not in entry and "skillFolderHash" not in entry, name
+    assert entry.get("commit") == source.get("commit"), name
+    if source["sourceType"] == "github":
+        assert entry.get("skillPath") == source.get("skillPath"), name
+        assert entry["sourceUrl"] == source["sourceUrl"], name
+    else:
+        assert entry["sourceUrl"] == source["sourceBaseUrl"], name
+assert local["skills"]["pencil-design"].get("skillName") == "pen-design"
+PY
+# A global lock of another version is rejected instead of being passed on.
+printf '{"version":2,"skills":{}}\n' > "$TEST_HOME/wrong-version.json"
+if python3 "$REPO_DIR/scripts/skill-lock-to-local.py" "$TEST_HOME/wrong-version.json" "$TEST_HOME/out.json" 2>"$TEST_HOME/convert-error"; then
+  echo "lock conversion unexpectedly accepted a version 2 global lock" >&2
+  exit 1
+fi
+grep -q "expected a version 3 global skill lock" "$TEST_HOME/convert-error"
+
 FAKE_BIN="$TEST_HOME/bin"
 mkdir -p "$FAKE_BIN"
 cat > "$FAKE_BIN/npx" <<'SH'
 #!/usr/bin/env bash
 cp "$HOME/skills-lock.json" "$HOME/lock-seen-by-npx.json"
+printf '%s\n' "$*" > "$HOME/npx-args"
 exit "${FAKE_NPX_STATUS:-0}"
 SH
 chmod +x "$FAKE_BIN/npx"
@@ -173,7 +208,7 @@ INSTALL_CONFIG_DEPENDENCIES=false \
 RESTORE_MANAGED_SKILLS=true \
 bash "$REPO_DIR/setup.sh" >/dev/null
 cmp <(printf 'personal lock\n') "$LOCK_HOME/skills-lock.json"
-cmp "$REPO_DIR/skills/.skill-lock.json" "$LOCK_HOME/lock-seen-by-npx.json"
+cmp "$EXPECTED_LOCAL_LOCK" "$LOCK_HOME/lock-seen-by-npx.json"
 
 FAILED_LOCK_HOME="$TEST_HOME/lock-failed"
 mkdir -p "$FAILED_LOCK_HOME"
@@ -190,7 +225,7 @@ if HOME="$FAILED_LOCK_HOME" \
   exit 1
 fi
 cmp <(printf 'personal lock after failure\n') "$FAILED_LOCK_HOME/skills-lock.json"
-cmp "$REPO_DIR/skills/.skill-lock.json" "$FAILED_LOCK_HOME/lock-seen-by-npx.json"
+cmp "$EXPECTED_LOCAL_LOCK" "$FAILED_LOCK_HOME/lock-seen-by-npx.json"
 
 LOCK_HOME="$TEST_HOME/lock-new"
 mkdir -p "$LOCK_HOME"
@@ -202,9 +237,30 @@ INSTALL_CONFIG_DEPENDENCIES=false \
 RESTORE_MANAGED_SKILLS=true \
 bash "$REPO_DIR/setup.sh" >/dev/null
 test ! -e "$LOCK_HOME/skills-lock.json"
-cmp "$REPO_DIR/skills/.skill-lock.json" "$LOCK_HOME/lock-seen-by-npx.json"
+# The skills CLI version is pinned, so a new lock format cannot reach a restore unnoticed.
+grep -qx -- '--yes skills@1.9.0 experimental_install' "$LOCK_HOME/npx-args"
+cmp "$EXPECTED_LOCAL_LOCK" "$LOCK_HOME/lock-seen-by-npx.json"
 cmp "$REPO_DIR/settings.json" "$LOCK_HOME/.pi/agent/settings.json"
 cmp "$REPO_DIR/models.json" "$LOCK_HOME/.pi/agent/models.json"
+
+# pi update runs against the restored agent folder, also when the caller's environment (a running
+# Pi session) names another one in PI_CODING_AGENT_DIR.
+PI_HOME="$TEST_HOME/pi-update"
+mkdir -p "$PI_HOME/bin"
+cat > "$PI_HOME/bin/pi" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$PI_CODING_AGENT_DIR" "$*" > "$HOME/pi-call"
+SH
+chmod +x "$PI_HOME/bin/pi"
+HOME="$PI_HOME" \
+PI_AGENT_DIR="$PI_HOME/.pi/agent" \
+PI_CODING_AGENT_DIR="$TEST_HOME/someone-elses-agent" \
+PATH="$PI_HOME/bin:/usr/bin:/bin" \
+INSTALL_PI_PACKAGES=true \
+INSTALL_CONFIG_DEPENDENCIES=false \
+RESTORE_MANAGED_SKILLS=false \
+bash "$REPO_DIR/setup.sh" >/dev/null
+cmp <(printf '%s|update --extensions\n' "$PI_HOME/.pi/agent") "$PI_HOME/pi-call"
 
 NO_NPX_HOME="$TEST_HOME/no-npx"
 mkdir -p "$NO_NPX_HOME"
@@ -251,6 +307,8 @@ printf '{"/Users/someone/Dev": true, "~/work": true}\n' > "$NORMALIZE_ROOT/trust
 printf 'if a forge launch reports the runtime is missing\n' > "$NORMALIZE_ROOT/agent-scripts/provision-llm-verifier-venv.sh"
 cp "$REPO_DIR/scripts/normalize-config.py" "$NORMALIZE_ROOT/scripts/normalize-config.py"
 cp "$REPO_DIR/scripts/model_policy.py" "$NORMALIZE_ROOT/scripts/model_policy.py"
+mkdir -p "$NORMALIZE_ROOT/skill-adaptations"
+echo '{"skills":{}}' > "$NORMALIZE_ROOT/skill-adaptations/manifest.json"
 cp "$REPO_DIR/extension-manifest.json" "$NORMALIZE_ROOT/extension-manifest.json"
 cat > "$NORMALIZE_ROOT/skills/.skill-lock.json" <<'JSON'
 {"version":3,"skills":{"design-craft":{"source":"/local/design-skills","sourceType":"local","sourceUrl":"/local/design-skills","skillFolderHash":"h1"},"design-qa":{"source":"FasalZein/design-skills","sourceType":"github","sourceUrl":"https://github.com/FasalZein/design-skills.git","skillPath":"design-qa/SKILL.md","skillFolderHash":"h2"},"tdd":{"source":"mattpocock/skills","sourceType":"github","skillFolderHash":"h3"}}}
@@ -451,6 +509,33 @@ if PSTACK_MIRROR_URL="file://$MIRROR" python3 "$NORMALIZE_ROOT/scripts/normalize
   exit 1
 fi
 grep -q "Republish the mirror with scripts/publish-pstack-mirror.sh" "$NORMALIZE_ROOT/error"
+
+# An adapted skill is pinned to the upstream commit whose folder tree is the locked hash, also when
+# upstream moved on; without such a commit the sync fails.
+UPSTREAM="$TEST_HOME/upstream-skills"
+mkdir -p "$UPSTREAM/skills/tdd"
+git -C "$UPSTREAM" init -q
+printf 'old tdd\n' > "$UPSTREAM/skills/tdd/SKILL.md"
+git -C "$UPSTREAM" add -A
+git -C "$UPSTREAM" -c user.name=test -c user.email=test@example.com commit -qm old
+OLD_COMMIT="$(git -C "$UPSTREAM" rev-parse HEAD)"
+OLD_TREE="$(git -C "$UPSTREAM" rev-parse HEAD:skills/tdd)"
+printf 'new tdd\n' > "$UPSTREAM/skills/tdd/SKILL.md"
+git -C "$UPSTREAM" -c user.name=test -c user.email=test@example.com commit -qam new
+echo '{"skills":{"tdd":{}}}' > "$NORMALIZE_ROOT/skill-adaptations/manifest.json"
+write_upstream_lock() {
+  printf '{"version":3,"skills":{"tdd":{"source":"mattpocock/skills","sourceType":"github","sourceUrl":"https://github.com/mattpocock/skills.git","skillPath":"skills/tdd/SKILL.md","skillFolderHash":"%s"}}}\n' "$1" > "$NORMALIZE_ROOT/skills/.skill-lock.json"
+}
+write_upstream_lock "$OLD_TREE"
+SKILL_SOURCE_URL_mattpocock_skills="file://$UPSTREAM" python3 "$NORMALIZE_ROOT/scripts/normalize-config.py"
+test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["skills"]["tdd"]["commit"])' "$NORMALIZE_ROOT/skills/.skill-lock.json")" = "$OLD_COMMIT"
+write_upstream_lock 0000000000000000000000000000000000000000
+if SKILL_SOURCE_URL_mattpocock_skills="file://$UPSTREAM" python3 "$NORMALIZE_ROOT/scripts/normalize-config.py" >"$NORMALIZE_ROOT/error" 2>&1; then
+  echo "normalizer unexpectedly pinned an adapted skill without a matching upstream commit" >&2
+  exit 1
+fi
+grep -q "of the adapted skill tdd" "$NORMALIZE_ROOT/error"
+echo '{"skills":{}}' > "$NORMALIZE_ROOT/skill-adaptations/manifest.json"
 
 SYNC_REPO="$TEST_HOME/sync-repo"
 SYNC_HOME="$TEST_HOME/live-home"

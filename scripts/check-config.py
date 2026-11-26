@@ -301,6 +301,9 @@ for skill, record in adaptation_manifest.get("skills", {}).items():
     locked = lock["skills"].get(skill, {})
     if (locked.get("source"), locked.get("skillPath")) != (record.get("source"), record.get("skillPath")):
         fail(f"skill adaptation {skill} does not match its skill lock source and path")
+    # Unpinned, the restore takes the newest upstream, which the adaptation does not accept.
+    if not locked.get("commit"):
+        fail(f"skill adaptation {skill} has no pinned commit in the skill lock")
     if locked.get("skillFolderHash") != record.get("upstreamSkillFolderHash"):
         fail(f"skill adaptation {skill} upstreamSkillFolderHash does not match the locked skillFolderHash")
     if symlink_manifest.get("links", {}).get(skill) != f"../../../.agents/skills/{skill}":

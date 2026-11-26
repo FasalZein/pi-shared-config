@@ -68,7 +68,9 @@ Use the normal Pi login flow for Anthropic and OpenAI Codex. Use the `pi-grok-cl
 
 ## Skills
 
-Setup restores the shared skill lock with `npx skills experimental_install`. It then restores all recorded skill links.
+Setup restores the shared skill lock with `npx skills@1.9.0 experimental_install`, into `~/.agents/skills`. The skills CLI is pinned, because its lock format can change. The shipped `skills/.skill-lock.json` is the global lock format (version 3), and `experimental_install` reads only a project lock (version 2), so setup first converts it with `scripts/skill-lock-to-local.py`. The conversion keeps each skill's source, folder, and pinned commit. Skills without a pinned commit take the newest upstream version. The sync pins the three adapted skills (`to-spec`, `to-tickets`, `setup-matt-pocock-skills`) to the upstream commit whose folder matches the lock, because the adaptation accepts only that upstream copy. `pencil-design` is now named `pen-design` upstream; the conversion keeps the local name. Setup then restores all recorded skill links.
+
+Setup runs `pi update --extensions` with `PI_CODING_AGENT_DIR` set to the target folder, so a value inherited from a running Pi session cannot send the package install to another folder.
 
 The lock includes the current 24 Matt Pocock skills. It includes `grill-me`, which remains command-only. Models cannot invoke it automatically.
 
