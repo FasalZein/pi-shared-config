@@ -319,6 +319,12 @@ expect_rejection(
     "bin/wt names a private project",
 )
 # Every skill link must be restorable: a lock entry for its target in the shared store.
+# The private pi-pstack repository cannot be cloned on a fresh machine; the lock uses its public mirror.
+expect_rejection(
+    "private pi-pstack lock source",
+    lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"]["statechart"].__setitem__("source", "FasalZein/pi-pstack")),  # type: ignore[index]
+    "skill lock entry statechart uses the private FasalZein/pi-pstack source",
+)
 expect_rejection(
     "dangling skill link",
     lambda root: update_json(root / "skills/symlinks.json", lambda value: value["links"].__setitem__("folio", "../../../.agents/skills/folio")),  # type: ignore[index]

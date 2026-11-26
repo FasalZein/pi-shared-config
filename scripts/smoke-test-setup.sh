@@ -419,6 +419,39 @@ if python3 "$NORMALIZE_ROOT/scripts/normalize-config.py" >"$NORMALIZE_ROOT/error
 fi
 grep -q "unknown local extension in an agent: ~/code/pi-ext/pi-unknown" "$NORMALIZE_ROOT/error"
 
+# Lock entries of the private pi-pstack point at the public mirror when the mirror holds the same
+# folder tree; otherwise the sync fails and asks for a republish.
+printf -- '---\nmodel: anthropic/claude-opus-5\n---\n' > "$NORMALIZE_ROOT/agents/worker.md"
+MIRROR="$TEST_HOME/pstack-mirror"
+mkdir -p "$MIRROR/skills/statechart"
+printf 'statechart skill\n' > "$MIRROR/skills/statechart/SKILL.md"
+git -C "$MIRROR" init -q
+git -C "$MIRROR" add -A
+git -C "$MIRROR" -c user.name=test -c user.email=test@example.com commit -qm mirror
+MIRROR_COMMIT="$(git -C "$MIRROR" rev-parse HEAD)"
+MIRROR_TREE="$(git -C "$MIRROR" rev-parse HEAD:skills/statechart)"
+write_pstack_lock() {
+  printf '{"version":3,"skills":{"statechart":{"source":"FasalZein/pi-pstack","sourceType":"github","sourceUrl":"https://github.com/FasalZein/pi-pstack.git","commit":"old","skillPath":"skills/statechart/SKILL.md","skillFolderHash":"%s"}}}\n' "$1" > "$NORMALIZE_ROOT/skills/.skill-lock.json"
+}
+write_pstack_lock "$MIRROR_TREE"
+PSTACK_MIRROR_URL="file://$MIRROR" python3 "$NORMALIZE_ROOT/scripts/normalize-config.py"
+python3 - "$NORMALIZE_ROOT/skills/.skill-lock.json" "$MIRROR_COMMIT" "$MIRROR_TREE" <<'PY'
+import json
+import sys
+
+entry = json.load(open(sys.argv[1]))["skills"]["statechart"]
+assert entry["source"] == "FasalZein/pstack-skills", entry
+assert entry["sourceUrl"] == "https://github.com/FasalZein/pstack-skills.git", entry
+assert entry["commit"] == sys.argv[2], entry
+assert entry["skillFolderHash"] == sys.argv[3], entry
+PY
+write_pstack_lock 0000000000000000000000000000000000000000
+if PSTACK_MIRROR_URL="file://$MIRROR" python3 "$NORMALIZE_ROOT/scripts/normalize-config.py" >"$NORMALIZE_ROOT/error" 2>&1; then
+  echo "normalizer unexpectedly accepted a pi-pstack skill that the mirror does not hold" >&2
+  exit 1
+fi
+grep -q "Republish the mirror with scripts/publish-pstack-mirror.sh" "$NORMALIZE_ROOT/error"
+
 SYNC_REPO="$TEST_HOME/sync-repo"
 SYNC_HOME="$TEST_HOME/live-home"
 LIVE_AGENT="$SYNC_HOME/.pi/agent"

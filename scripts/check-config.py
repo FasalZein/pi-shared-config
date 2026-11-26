@@ -122,6 +122,10 @@ symlink_manifest = json.loads((ROOT / "skills/symlinks.json").read_text())
 symlinked_skills = set(symlink_manifest.get("links", {}))
 vendor_skills = {path.name for path in (ROOT / "skills").iterdir() if path.is_dir()}
 available_skills = locked_skills | symlinked_skills | vendor_skills
+# FasalZein/pi-pstack is private: a fresh machine restores its skills from the public mirror.
+for name, entry in sorted(lock.get("skills", {}).items()):
+    if "pi-pstack" in str(entry.get("source", "")) or "pi-pstack" in str(entry.get("sourceUrl", "")):
+        fail(f"skill lock entry {name} uses the private FasalZein/pi-pstack source; use FasalZein/pstack-skills")
 if not MATT_POCOCK_SKILLS <= locked_skills:
     fail(f"Matt Pocock lock entries are missing: {sorted(MATT_POCOCK_SKILLS - locked_skills)}")
 for skill in sorted(MATT_POCOCK_SKILLS & locked_skills):

@@ -127,6 +127,15 @@ Run:
 
 The sync reads the active local setup. It refreshes the ten live agent definitions, `AGENTS.md` (without lines about this Mac or tools the repository does not ship), `APPEND_SYSTEM.md`, model data, the local extensions, the tools in `bin/`, the local skills, the docs that agents read by path, the skill lock, and skill links. In agent files it replaces local package checkouts with their git packages, removes the host-only extensions listed in `NOT_SHIPPED_EXTENSIONS` in `scripts/normalize-config.py` (`shell-guard.ts`, `request-telemetry`), and moves personal model routes to retained providers. Any other local extension in an agent stops the sync with its path. It also removes private project names and owner report paths from comments in the shipped tools and extensions. The tests `scripts/wt-test.ts`, `scripts/worktrees-test.ts`, `scripts/env-wrap-test.ts`, `scripts/pi-tps-test.ts`, `scripts/pibg-test.ts`, and `scripts/review-lint-test.ts` are copies of the live tests that the sync does not touch; `scripts/pibg-test.ts` retries its folder cleanup, because a job's exit monitor can still write while the folder is removed. It then reapplies the exact package list and the provider and model policy. It never changes installed live files. It does not change `skill-adaptations/`.
 
+The skills of the private `FasalZein/pi-pstack` repository restore from its public mirror `FasalZein/pstack-skills`, which holds only the `skills/` folder and the license. The sync points those lock entries at the mirror's current commit, and it fails when a live skill differs from the mirror. Then republish the mirror and sync again:
+
+```bash
+./scripts/publish-pstack-mirror.sh
+./scripts/sync-from-live.sh
+```
+
+`publish-pstack-mirror.sh` needs `gh` logged in with read access to `pi-pstack` and push access to `pstack-skills`. It copies only `skills/` and `vendor/pstack/LICENSE` (as `LICENSE`), keeps the mirror's `README.md`, and pushes a commit only when the files changed. `scripts/check-config.py` rejects a `pi-pstack` source in the shipped lock.
+
 The sync excludes the retired `to-prd` and `to-slices` links. It keeps the repository version of `docs/workflow.md`.
 
 ## Verify

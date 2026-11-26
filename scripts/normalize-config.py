@@ -3,7 +3,10 @@
 """Apply the repository's portable package and model policy after a live sync."""
 
 import json
+import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 from model_policy import RETAINED_PROVIDERS, model_allowed
@@ -149,6 +152,52 @@ def normalize_skill_lock() -> None:
         entry["sourceType"] = "github"
         entry["sourceUrl"] = f"https://github.com/{source}.git"
         entry["skillPath"] = f"{name}/SKILL.md"
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+# FasalZein/pi-pstack is private; its skills/ folder is mirrored to this public repository
+# (scripts/publish-pstack-mirror.sh). PSTACK_MIRROR_URL replaces the clone URL in tests.
+PRIVATE_PSTACK_SOURCE = "FasalZein/pi-pstack"
+PSTACK_MIRROR_SOURCE = "FasalZein/pstack-skills"
+PSTACK_MIRROR_URL = f"https://github.com/{PSTACK_MIRROR_SOURCE}.git"
+
+
+def git(*args: str, cwd: str | None = None) -> str:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    result = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def normalize_pstack_mirror() -> None:
+    """Point lock entries of the private pi-pstack repository at its public skills mirror."""
+    path = ROOT / "skills" / ".skill-lock.json"
+    data = json.loads(path.read_text())
+    entries = {name: entry for name, entry in data["skills"].items() if entry.get("source") == PRIVATE_PSTACK_SOURCE}
+    if not entries:
+        return
+    clone_url = os.environ.get("PSTACK_MIRROR_URL", PSTACK_MIRROR_URL)
+    with tempfile.TemporaryDirectory(prefix="pstack-mirror-") as mirror:
+        # A blobless clone of HEAD is enough to read the folder tree hashes.
+        git("clone", "--quiet", "--filter=blob:none", "--no-checkout", "--depth", "1", clone_url, mirror)
+        commit = git("rev-parse", "HEAD", cwd=mirror)
+        stale = []
+        for name, entry in sorted(entries.items()):
+            folder = entry["skillPath"].rsplit("/", 1)[0]
+            listing = git("ls-tree", "-d", "HEAD", folder, cwd=mirror)
+            tree = listing.split()[2] if listing else None
+            if tree != entry["skillFolderHash"]:
+                stale.append(f"{name} ({folder}: lock {entry['skillFolderHash']}, mirror {tree or 'missing'})")
+        if stale:
+            raise SystemExit(
+                f"{PSTACK_MIRROR_SOURCE} at {commit[:12]} does not hold the live pi-pstack skills: {', '.join(stale)}. "
+                "Republish the mirror with scripts/publish-pstack-mirror.sh, then sync again."
+            )
+    for entry in entries.values():
+        entry["source"] = PSTACK_MIRROR_SOURCE
+        entry["sourceUrl"] = PSTACK_MIRROR_URL
+        entry["commit"] = commit
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
@@ -312,5 +361,6 @@ normalize_trust()
 normalize_agents_md()
 normalize_agent_scripts()
 normalize_skill_lock()
+normalize_pstack_mirror()
 normalize_models()
 normalize_agents()
