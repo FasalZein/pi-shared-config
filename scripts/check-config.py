@@ -2,12 +2,12 @@
 # pyright: reportAny=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnusedCallResult=false
 """Check the portable Pi configuration policy."""
 
-import hashlib
 import json
 import os
 import re
 from pathlib import Path
 
+import private_names
 from model_policy import RETAINED_PROVIDERS, agent_model_allowed, model_allowed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -224,13 +224,6 @@ for name in (name for name in BIN_FILES if not name.endswith(".sh")):
 HOST_ONLY_TOOL_TEXT = ("1Password", "2password", "op://", "/Users/", "darwin-rebuild")
 # An owner report path (a .md file under ~/.pi/artifacts) means nothing on another machine.
 OWNER_REPORT = re.compile(r"~/\.pi/artifacts/[^\s()`'\"]+\.md")
-# Private project names, stored as sha256 of the lowercase word so this file does not publish them.
-PRIVATE_NAME_HASHES = {
-    "982974c357df7be0b98501c1f837f1844917a2f30ee656af276e052968a472b5",  # private-project-fixture: the word that scripts/policy-matrix-test.py injects
-    "d4297f44f86b17444d8bd3f4697d9b43d1b3aacdedc62d6dfb6a3d743c6541d6",
-    "0ce2bf6609ec81ed38f42f46b1b0dae0bd845a6b73d03487e30528e268cdd07b",
-    "afceb5026e8b8d86f1d0498f6966a8729e4ef87362f81d120c0c76faf1106309",
-}
 shipped_code = [
     *(ROOT / "bin" / name for name in sorted(bin_entries)),
     *(path for path in sorted(extensions_root.rglob("*")) if path.is_file()),
@@ -243,9 +236,10 @@ for path in shipped_code:
             fail(f"{relative} names a host-only item: {phrase!r}")
     for report in OWNER_REPORT.findall(text):
         fail(f"{relative} cites an owner report path: {report}")
-    for word in set(re.findall(r"[a-z0-9][a-z0-9-]*[a-z0-9]", text.lower())):
-        if hashlib.sha256(word.encode()).hexdigest() in PRIVATE_NAME_HASHES:
-            fail(f"{relative} names a private project (sha256 {hashlib.sha256(word.encode()).hexdigest()[:12]})")
+# Private project names (scripts/private_names.py) in any repository text file.
+for path in private_names.text_files([ROOT]):
+    for digest in private_names.hits(path):
+        fail(f"{path.relative_to(ROOT)} names a private project (sha256 {digest})")
 
 manifest = json.loads((ROOT / "extension-manifest.json").read_text())
 manifest_files = {entry["path"] for entry in manifest.get("portableFiles", [])}

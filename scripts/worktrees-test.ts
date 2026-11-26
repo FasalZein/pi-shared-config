@@ -103,7 +103,7 @@ function setup() {
 	git(main, "commit", "-qm", "init");
 	git(main, "push", "-q", "origin", "main");
 	git(main, "remote", "set-head", "origin", "main");
-	// The main checkout works on an integration branch, as Bayland does.
+	// The main checkout works on an integration branch, as some projects do.
 	git(main, "checkout", "-qb", "integration");
 	const worktree = (name: string, commit: boolean, detached = false) => {
 		const wt = join(root, name);

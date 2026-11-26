@@ -136,7 +136,9 @@ The skills of the private `FasalZein/pi-pstack` repository restore from its publ
 ./scripts/sync-from-live.sh
 ```
 
-`publish-pstack-mirror.sh` needs `gh` logged in with read access to `pi-pstack` and push access to `pstack-skills`. It copies only `skills/` and `vendor/pstack/LICENSE` (as `LICENSE`), keeps the mirror's `README.md`, and pushes a commit only when the files changed. `scripts/check-config.py` rejects a `pi-pstack` source in the shipped lock.
+`publish-pstack-mirror.sh` needs `gh` logged in with read access to `pi-pstack` and push access to `pstack-skills`. It copies only `skills/` and `vendor/pstack/LICENSE` (as `LICENSE`), keeps the mirror's `README.md`, and pushes a commit only when the files changed. Before it commits, the copied tree must pass `scripts/scan-secrets.py` and `scripts/private_names.py` and hold no symlink; otherwise it pushes nothing. For a dry run, set both `PSTACK_SOURCE_URL` and `PSTACK_MIRROR_PUSH_URL`; with only one set, the script refuses to run.
+
+`scripts/private_names.py` checks every text file of this repository (as part of `scripts/check-config.py`) for the names of the owner's private projects. It stores them as hashes, which keeps a removed name from coming back but does not keep it secret. `scripts/check-config.py` rejects a `pi-pstack` source in the shipped lock.
 
 The sync excludes the retired `to-prd` and `to-slices` links. It keeps the repository version of `docs/workflow.md`.
 

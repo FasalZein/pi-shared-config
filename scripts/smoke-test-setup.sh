@@ -262,6 +262,66 @@ RESTORE_MANAGED_SKILLS=false \
 bash "$REPO_DIR/setup.sh" >/dev/null
 cmp <(printf '%s|update --extensions\n' "$PI_HOME/.pi/agent") "$PI_HOME/pi-call"
 
+# publish-pstack-mirror.sh against local repositories and a fake gh: both overrides or neither, and
+# a copied tree with a symlink, a secret, or a private project name is never pushed.
+PUB="$TEST_HOME/publish"
+mkdir -p "$PUB/bin"
+printf '#!/bin/sh\nexit 0\n' > "$PUB/bin/gh"
+chmod +x "$PUB/bin/gh"
+git_test() { git -c user.name=test -c user.email=test@example.com "$@"; }
+reset_publish() {
+  rm -rf "$PUB/src" "$PUB/mirror.git" "$PUB/seed"
+  mkdir -p "$PUB/src/skills/a" "$PUB/src/vendor/pstack" "$PUB/src/trials"
+  printf -- '---\nname: a\n---\nskill\n' > "$PUB/src/skills/a/SKILL.md"
+  printf 'license\n' > "$PUB/src/vendor/pstack/LICENSE"
+  printf 'client data\n' > "$PUB/src/trials/client.txt"
+  git -C "$PUB/src" init -q
+  git init -q --bare "$PUB/mirror.git"
+  git clone -q "$PUB/mirror.git" "$PUB/seed" 2>/dev/null
+  printf 'mirror readme\n' > "$PUB/seed/README.md"
+  git -C "$PUB/seed" add -A
+  git_test -C "$PUB/seed" commit -qm seed
+  git -C "$PUB/seed" push -q origin HEAD
+}
+commit_source() { git -C "$PUB/src" add -A && git_test -C "$PUB/src" commit -qm src; }
+publish() {
+  PATH="$PUB/bin:$PATH" GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com \
+    GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com "$@" \
+    bash "$REPO_DIR/scripts/publish-pstack-mirror.sh" >"$PUB/output" 2>&1
+}
+mirror_commits() { git --git-dir="$PUB/mirror.git" rev-list --count HEAD; }
+reset_publish
+commit_source
+for partial in "PSTACK_SOURCE_URL=file://$PUB/src" "PSTACK_MIRROR_PUSH_URL=file://$PUB/mirror.git"; do
+  if publish env "$partial"; then
+    echo "publish-pstack-mirror ran with only $partial" >&2
+    exit 1
+  fi
+  grep -q "set both PSTACK_SOURCE_URL and PSTACK_MIRROR_PUSH_URL, or neither" "$PUB/output"
+done
+BOTH=(env "PSTACK_SOURCE_URL=file://$PUB/src" "PSTACK_MIRROR_PUSH_URL=file://$PUB/mirror.git")
+publish "${BOTH[@]}"
+test "$(git --git-dir="$PUB/mirror.git" ls-tree -r --name-only HEAD | tr '\n' ' ')" = "LICENSE README.md skills/a/SKILL.md "
+for bad in symlink secret private-name; do
+  reset_publish
+  case $bad in
+    symlink) ln -s ../../trials/client.txt "$PUB/src/skills/a/data.txt" ;;
+    secret) printf 'token = ghp_%s\n' "abcdefghijklmnopqrstuvwxyz0123" > "$PUB/src/skills/a/notes.md" ;;
+    private-name) printf 'Built for private-project-%s.\n' fixture > "$PUB/src/skills/a/notes.md" ;;
+  esac
+  commit_source
+  if publish "${BOTH[@]}"; then
+    echo "publish-pstack-mirror pushed a tree with a $bad" >&2
+    exit 1
+  fi
+  case $bad in
+    symlink) grep -q "the copied tree holds symlinks; nothing was pushed" "$PUB/output" ;;
+    secret) grep -q "the secret scan failed on the copied tree; nothing was pushed" "$PUB/output" ;;
+    private-name) grep -q "names a private project; nothing was pushed" "$PUB/output" ;;
+  esac
+  test "$(mirror_commits)" = 1
+done
+
 NO_NPX_HOME="$TEST_HOME/no-npx"
 mkdir -p "$NO_NPX_HOME"
 if HOME="$NO_NPX_HOME" \

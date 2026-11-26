@@ -315,7 +315,7 @@ expect_rejection(
 )
 expect_rejection(
     "private project name in a bin tool",
-    lambda root: replace(root / "bin/wt", "took 1 s on a large repository", "took 1 s on private-project-fixture"),
+    lambda root: replace(root / "bin/wt", "took 1 s on a large repository", "took 1 s on private-project-" + "fixture"),
     "bin/wt names a private project",
 )
 # Every skill link must be restorable: a lock entry for its target in the shared store.
@@ -329,6 +329,12 @@ expect_rejection(
     "unpinned adapted skill",
     lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"]["to-spec"].pop("commit")),  # type: ignore[index]
     "skill adaptation to-spec has no pinned commit in the skill lock",
+)
+# The private-name check covers every repository text file, not only shipped code.
+expect_rejection(
+    "private project name in a test script",
+    lambda root: (root / "scripts/worktrees-test.ts").write_text((root / "scripts/worktrees-test.ts").read_text() + "// as private-project-" + "fixture does\n"),
+    "scripts/worktrees-test.ts names a private project",
 )
 expect_rejection(
     "dangling skill link",
