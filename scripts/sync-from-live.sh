@@ -244,7 +244,8 @@ for path in [*(root / "bin").rglob("*"), *(root / "extensions").rglob("*.ts")]:
     if not path.is_file():
         continue
     text = path.read_text()
-    new = text.replace("took 1 s on gii-atlas", "took 1 s on a large repository")
+    # bin/wt names the repository where it measured a find; the name is private.
+    new = re.sub(r"(a find over the main checkout took \d+ s on )(?!a large repository)[A-Za-z0-9._-]+", r"\1a large repository", text)
     # A parenthetical that cites an owner report (~/.pi/artifacts/<...>.md) is removed whole.
     new = re.sub(r"\n// \([^()\n]*~/\.pi/artifacts/[^()\s]+\.md\)(?=[.:])", "", new)
     new = re.sub(r" \([^()\n]*~/\.pi/artifacts/[^()\s]+\.md\)", "", new)

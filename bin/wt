@@ -182,7 +182,7 @@ clone_deps() {
     else
       # The root node_modules, then each workspace package's: a folder with a
       # tracked package.json in the new worktree. git ls-files reads the index;
-      # a find over the main checkout took 1 s on a large repository. A node_modules
+      # a find over the main checkout took 1 s on a large repository A node_modules
       # inside another one comes with its parent, so it is not listed.
       list=$( { echo node_modules; git -C "$dst" ls-files -- '*/package.json' |
         sed -n 's|/package\.json$|/node_modules|p' | grep -v 'node_modules/'; } |
