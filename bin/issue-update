@@ -1,0 +1,619 @@
+#!/bin/bash
+# issue-update: the records of issue updates owed after a landing
+# (spec docs/specs/issue-update-flow.md, "Store and record" and "CLI surface").
+# Usage:
+#   issue-update <subcommand>
+#     owe <issue> <branch> <integration> <base> <merge> [landcheck]
+#           write the record (called by wt land); exit 3 and no file when origin has no GitHub owner/repo;
+#           exit 3 when that stem already holds a different landing
+#     list [--repo <owner/repo>]
+#           header, then one tab-separated line per record:
+#           REF REPO BRANCH INTEGRATION MERGE LANDED STATE
+#     show <ref>
+#           print the record as JSON
+#     brief <ref> [--close <owner/repo>#<issue>]
+#           print the task for the github child (Appendix B3a for owed, B3b for close-owed);
+#           it authorizes no close and asks for a "close ready" report. --close <owner/repo>#<issue>,
+#           after the owner said yes to closing that one issue, authorizes its close (B3d, B3e);
+#           exit 3 when the repository or the issue is not the record's
+#     await <ref> --comment <url>
+#           owed -> awaiting-promotion; stores the comment URL
+#     clear <ref> --reason <text>
+#           delete the record and append a line with the reason to cleared.jsonl
+#     prune
+#           delete the lock file of every record that is gone (cleared); prints: removed <lock path>
+#           run it when no landing is in progress
+#     reconcile [<ref>]
+#           for each record (or the one named), oldest file first: clear it when its issue is closed;
+#           move awaiting-promotion to close-owed when the merge commit is on the current default
+#           branch, and close-owed back to awaiting-promotion when it is not. Reads only; no write
+#           to GitHub. One line for each change or problem:
+#             cleared <ref>: issue closed          skipped <ref>: not an issue (a pull request or 404)
+#             default <ref>: <old> -> <new>        promoted <ref>
+#             demoted <ref>: <sha7> is not on <default>
+#             busy <ref>                           warning <ref>: <call> failed
+#             timeout <ref>: <call>                timeout <ref>: pass bound
+#           Each gh and git fetch call is bounded (15 s); the pass is bounded (60 s). A failed or
+#           timed-out call keeps the record as it is and gives exit 5.
+#   <ref> is a stem (a file name without .json) or the path of a record file.
+#   Exit: 0 success; 1 unknown ref; 2 usage error; 3 refused (wrong state, no GitHub owner/repo identity, or a conflicting landing under an existing stem);
+#   5 a gh or git call failed or timed out in reconcile (the other records are still processed); 7 record busy.
+# END USAGE
+#
+# Records live in ~/.pi/artifacts/issue-updates/ (bin/lib/issue-update.sh).
+# owe runs in the repository of the landing (its cwd): the identity comes from
+# the raw remote.origin.url, "default" from refs/remotes/origin/HEAD, "main"
+# from the main checkout of the current folder. It makes no gh and no network
+# call and takes no lock: it creates a new file under a unique name, and a
+# record that exists already is left as it is. await and clear rewrite or
+# delete an existing record under its lock and re-read it there, so a record
+# that clear deleted is never recreated.
+set -u
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source-path=SCRIPTDIR source=lib/issue-update.sh
+. "$here/lib/issue-update.sh"
+
+usage_text() { sed -n '/^# Usage:/,/^# END USAGE/{/^# END USAGE/d;s/^# \{0,1\}//;p;}' "$here/issue-update"; }
+usage() {
+	usage_text >&2
+	exit 2
+}
+die() {
+	echo "issue-update: $2" >&2
+	exit "$1"
+}
+
+HEX40_RE='^[0-9a-f]{40}$'
+
+# resolve_ref <ref>: set stem and record. A ref that is neither a stem nor the
+# path of a record file in the store is a usage error (a bare issue number is
+# not a ref); a stem with no record is an unknown ref (exit 1).
+resolve_ref() {
+	local ref=$1 dir
+	if [[ $ref == */* ]]; then
+		[[ $ref == *.json ]] || usage
+		dir=$(cd "$(dirname "$ref")" 2>/dev/null && pwd -P) || die 1 "no record $ref"
+		[ -d "$IU_DIR" ] && [ "$dir" = "$(cd "$IU_DIR" && pwd -P)" ] || die 1 "$ref is not a record in $IU_DIR"
+		ref=$(basename "$ref" .json)
+	fi
+	[[ $ref =~ $IU_STEM_RE ]] || usage
+	stem=$ref
+	record=$IU_DIR/$stem.json
+	[ -f "$record" ] || die 1 "no record $stem"
+}
+
+cmd_owe() {
+	[ $# -ge 5 ] && [ $# -le 6 ] || usage
+	local issue=$1 branch=$2 integ=$3 base=$4 merge=$5 check=${6:-} repo default main common stem rec json
+	[[ $issue =~ ^[0-9]+$ ]] || usage
+	[[ $base =~ $HEX40_RE && $merge =~ $HEX40_RE ]] || usage
+	[ -n "$branch" ] && [ -n "$integ" ] || usage
+	repo=$(iu_origin_identity) || die 3 "no record for #$issue: remote.origin.url of $PWD is not a GitHub owner/repo"
+	default=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) && default=${default#origin/} || default=
+	common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && main=$(dirname "$common") || main=$PWD
+	stem=$(iu_stem "$repo" "$issue" "$merge")
+	rec=$IU_DIR/$stem.json
+	# The same landing recorded again: leave the record (its state, session and
+	# time) alone. Another landing with the same stem (a merge sha with the same
+	# first 7 characters) is refused, not reported as recorded.
+	if [ -e "$rec" ]; then
+		# shellcheck disable=SC2016 # jq variables
+		jq -e --arg branch "$branch" --arg integ "$integ" --arg base "$base" --arg merge "$merge" \
+			'.branch == $branch and .integration == $integ and .base == $base and .merge == $merge' "$rec" >/dev/null 2>&1 ||
+			die 3 "no record for #$issue: $rec holds another landing (merge $(jq -r .merge "$rec" 2>/dev/null))"
+		return 0
+	fi
+	mkdir -p "$IU_DIR" || exit 1
+	json=$(jq -n --arg repo "$repo" --argjson issue "$issue" --arg main "$main" --arg branch "$branch" \
+		--arg integ "$integ" --arg default "$default" --arg base "$base" --arg merge "$merge" \
+		--arg landed "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg session "${PI_SESSION_ID:-}" --arg check "$check" \
+		'def orNull: if . == "" then null else . end;
+		{v: 1, repo: $repo, issue: $issue, main: $main, branch: $branch, integration: $integ,
+		 default: ($default | orNull), base: $base, merge: $merge, landed: $landed,
+		 session: ($session | orNull), landcheck: ($check | orNull), state: "owed", comment: null}') || exit 1
+	iu_write_atomic "$rec" "$json" || die 1 "cannot write $rec"
+}
+
+cmd_list() {
+	local repo=
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--repo) [ $# -ge 2 ] || usage; repo=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]'); shift ;;
+		*) usage ;;
+		esac
+		shift
+	done
+	printf 'REF\tREPO\tBRANCH\tINTEGRATION\tMERGE\tLANDED\tSTATE\n'
+	local f row
+	for f in "$IU_DIR"/*.json; do
+		[ -f "$f" ] || continue
+		if ! jq -e 'type == "object" and (.repo | type) == "string"' "$f" >/dev/null 2>&1; then
+			echo "issue-update: skipped malformed record $f" >&2
+			continue
+		fi
+		# shellcheck disable=SC2016 # jq variables
+		row=$(jq -r --arg ref "$(basename "$f" .json)" --arg repo "$repo" '
+			select($repo == "" or .repo == $repo)
+			| [$ref, .repo, .branch, .integration, .merge, .landed, .state]
+			| map(if . == null then "-" else tostring | gsub("[\t\n]"; " ") end) | join("\t")' "$f")
+		[ -z "$row" ] || printf '%s\n' "$row"
+	done
+}
+
+cmd_show() {
+	[ $# -eq 1 ] || usage
+	resolve_ref "$1"
+	jq . "$record" || die 1 "malformed record $record"
+}
+
+# shq <value>: the value as one shell word, for a printed command (spec B3):
+# as it is when it holds only safe characters, else in single quotes.
+shq() {
+	case $1 in
+	'' | *[!A-Za-z0-9._/:@%+=,-]*)
+		local sq="'"
+		printf "'%s'" "${1//$sq/$sq\\$sq$sq}"
+		;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+# field <name>: one scalar field of the record snapshot in $snap (from
+# iu_read_record, which validated it); null prints as empty.
+field() {
+	jq -r --arg k "$1" '.[$k] // empty' <<<"$snap"
+}
+
+# check7: the text of check 7 (spec Appendix B3c), printed in both variants.
+check7() {
+	cat <<EOF
+Find and read the pull requests that carried this work or its promotion. These reads are leads, not proof: gh api repos/$qrepo/commits/$qmerge/pulls; gh pr list -R $qrepo --state all --search $qmerge --json number,url,title,state,baseRefName,headRefName; gh pr list -R $qrepo --state all --head $qbranch --json number,url,title,state,baseRefName,headRefName; the same with --head $qinteg. Do not take a pull request number from the branch name and do not assume that the newest pull request is the right one. Keep the pull requests that contain the commit or that merged $integ into D after $landed. Read the body of each: gh pr view <number> -R $qrepo --json url,body,state,baseRefName,mergedAt. If a body holds the close, read every comment of that pull request, to the last page: gh api --paginate repos/$qrepo/issues/<number>/comments; report the comment that meets the condition. A body that holds the close (for example "Do not close issues before owner staging verification") means that part is left, until a later comment on the issue or on that pull request says that the condition is met; green tests do not meet an owner verification. Outcome: (a) the carrying pull requests were read; (b) a direct landing: no list holds a pull request and the commit reached D by a push; (c) a read failed, or you cannot tell which pull request carried the work. Check 7 is needed when a close could follow, that is when check 6 found the commit on D; otherwise report "not needed now". Report the outcome, the URLs and the hold.
+EOF
+}
+
+# brief <ref>: print the task for the github child, the text of spec Appendix
+# B3a (owed) or B3b (close-owed) filled from the record. It reads the record
+# only: no gh call, no network call, and no folder is created (the child
+# writes its comment file under <dir>). Record values in a command go through
+# shq; in prose they print as they are.
+# Each close waits for the owner's yes for that one issue (spec U31): without
+# --close the task authorizes no close and the child reports "close ready".
+# The approval names the full target, <owner/repo>#<issue>: an approval for
+# one repository never fits a record of another with the same issue number.
+cmd_brief() {
+	local approved=
+	if [ $# -eq 3 ] && [ "$2" = --close ]; then
+		[[ $3 =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]] || usage
+		approved=$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]')
+	else
+		[ $# -eq 1 ] || usage
+	fi
+	resolve_ref "$1"
+	local repo issue landed integ merge branch default main comment state dir file
+	local qrepo qissue qmerge qbranch qinteg qrecord qfile snap
+	# One snapshot: the file is read once, and the check and every field use
+	# that content. A record that a writer replaces meanwhile (an atomic
+	# rename) gives the old record or the new one, whole, never a mix.
+	snap=$(iu_read_record "$record")
+	case $? in
+	0) ;;
+	1) die 1 "no record $stem (cleared meanwhile)" ;;
+	*) die 1 "malformed record $record" ;;
+	esac
+	if ! { repo=$(field repo) && issue=$(field issue) && landed=$(field landed) && integ=$(field integration) &&
+		merge=$(field merge) && branch=$(field branch) && default=$(field default) && main=$(field main) &&
+		comment=$(field comment) && state=$(field state); }; then
+		die 1 "malformed record $record"
+	fi
+	[ -z "$approved" ] || [ "$approved" = "$repo#$issue" ] || die 3 "refused: --close $approved is not the issue of record $stem ($repo#$issue)"
+	dir=$IU_DIR/work/$stem
+	file=$dir/comment-$(date +%s).md
+	qrepo=$(shq "$repo") qissue=$(shq "$issue") qmerge=$(shq "$merge") qbranch=$(shq "$branch")
+	qinteg=$(shq "$integ") qrecord=$(shq "$record") qfile=$(shq "$file")
+	[ -n "$default" ] || default="unknown: read it with gh api repos/$qrepo --jq .default_branch"
+	local task writes close report order closing jq=
+	# The approved tasks read the record state just before the close (U31).
+	[ -z "$approved" ] || jq=" jq -r .state with the record path;"
+	case $state in
+	owed)
+		if [ -n "$approved" ]; then
+			task="Task: post the update for a landed issue and close it only when nothing is left."
+			writes="Authorized writes: one comment on #$issue in $repo and, when the close rule below holds, closing #$issue: the owner approved closing $repo#$issue. No other write."
+			close="read the record state with jq -r .state $qrecord; if that fails or does not print owed, close nothing, write nothing more and report \"record gone\"; otherwise gh issue close $qissue -R $qrepo --reason completed; read the issue state back; then issue-update clear $qrecord --reason \"posted and closed <comment URL>\"."
+			report="whether the record is cleared, awaiting promotion or kept."
+		else
+			task="Task: post the update for a landed issue, and report whether it is ready to close. Close nothing."
+			writes="Authorized writes: one comment on #$issue in $repo. No close: closing #$issue needs the owner's approval for this issue, and this task does not carry it. No other write."
+			close="do not close; keep the record as it is (owed); report \"close ready\" with the comment URL and the evidence of checks 2, 6 and 7."
+			report="whether the record is cleared, awaiting promotion, kept as owed (close ready) or kept."
+		fi
+		cat <<EOF
+$task
+Repository: $repo
+Issue: #$issue, landed $landed on $integ, commit $merge, branch $branch. The default branch was $default when the record was written; read it again (check 6).
+Record: $record. Read it: the commit, the landing check, the session.
+Checkout: $main
+$writes
+Commands: gh;$jq git log, show, status, rev-parse and merge-base in $main; issue-update clear, await and reconcile with the record path, exactly as written below. Run no git fetch, branch or checkout and no other subcommand of issue-update.
+Do these seven checks and report the result of each. Order: checks 1, 2, 3, 6 and 7 (reads), then 4 and the post, then 5.
+1. The target is an issue, not a pull request. Read gh api repos/$qrepo/issues/$qissue: it must have no pull_request key, a created_at before $landed, and state open. If it is a pull request or was created after $landed, write nothing, report what you found, and run: issue-update clear $qrecord --reason "<what you found>". If it does not exist (404) and gh api repos/$qrepo answers, do the same. If it is closed, post nothing, and clear with the reason "already closed". If a read fails (network, authentication, rate limit, timeout), write nothing, keep the record and report "target unread".
+2. Read the issue body and every comment, to the last page: gh api --paginate repos/$qrepo/issues/$qissue/comments. If a comment says that part is left or that the issue stays open, or an acceptance item is not done, comment without closing and say so in the comment. A "pending" note that later evidence has settled is not a hold: judge what is current.
+3. Search those comments for an update of this landing: a comment that names the commit (the short or the full sha) and says what landed. If one exists, post nothing; its URL is the comment URL below. A comment that only mentions the commit is not an update.
+6. Read the current default branch D: gh api repos/$qrepo --jq .default_branch. Then read gh api repos/$qrepo/compare/$qinteg...$qmerge --jq .status and gh api repos/$qrepo/compare/D...$qmerge --jq .status. "behind" or "identical" means that the commit is on that branch. If it is on neither, post nothing, keep the record and report "not on remote". If a read fails, do the same. Remember whether the commit is on D.
+7. $(check7)
+4. Write the comment to $file. Read $main/docs/agents/issue-tracker.md when it exists: its comment form wins. Otherwise state the branch and commit, each acceptance item of the issue with its evidence and state, the verification (the landing check; what the repository shows: tests, review or suite result in the commit and the issue), what is left, and any hold found in check 7. Say so when little proof is shown. Post it with gh issue comment $qissue -R $qrepo --body-file $qfile. Skip the post when check 3 found an update.
+5. Read back with gh api: the comment is on the issue and the issue state is as expected. If the readback fails, report "unverified" and keep the record.
+Then do exactly one of these:
+- Close rule: when (no acceptance item is left AND no comment says that work remains AND check 7 found no hold and ended in outcome (a) or (b)) AND check 6 found the commit on D in this run: $close
+- Work is left or a pull request holds the close, the commit is on D, and check 7 ended in outcome (a) or (b): do not close; issue-update clear $qrecord --reason "posted <comment URL>; kept open: <why>".
+- The commit is not on D (only on $integ): do not close; issue-update await $qrecord --comment <comment URL>.
+- Check 7 ended in outcome (c), also when work is left or a pull request holds the close: do not close; keep the record; report it.
+Artifact destination: $dir
+Report: each check's result; the comment URL; every pull request URL read in check 7, the hold found and the evidence that resolves it; the issue state after the write (read back); $report
+EOF
+		;;
+	close-owed)
+		# B3b writes "<B3c: check 7>. In outcome ...": B3c ends with its own
+		# period, so the filled text keeps one.
+		if [ -n "$approved" ]; then
+			task="Task: close a promoted issue, only when nothing is left. Post no comment."
+			writes="Authorized writes: closing #$issue in $repo: the owner approved closing $repo#$issue. No comment and no other write."
+			report="the issue state after the close (read back); whether the record is cleared, returned to waiting or kept."
+			order="Order: checks 1, 2, 6 and 7, then the close, then 5."
+			closing="Close only when checks 1, 2, 6 and 7 allow it. Just before the close, read the record state with jq -r .state $qrecord; if that fails or does not print close-owed, close nothing and report \"record gone\". Otherwise close with gh issue close $qissue -R $qrepo --reason completed.
+5. Read back with gh api that the issue is closed; then run issue-update clear $qrecord --reason \"closed after promotion\"."
+		else
+			task="Task: check that a promoted issue is ready to close, and report it. Close nothing and post no comment."
+			writes="Authorized writes: none. Closing #$issue needs the owner's approval for this issue, and this task does not carry it."
+			report="\"close ready\" or why not; whether the record is kept as close-owed, cleared or returned to waiting."
+			order="Order: checks 1, 2, 6 and 7, then the report."
+			closing="Do not close #$issue. When checks 1, 2, 6 and 7 allow the close, keep the record as it is (close-owed) and report \"close ready\" with the evidence of each check."
+		fi
+		cat <<EOF
+$task
+Repository: $repo
+Issue: #$issue. The record says that commit $merge (branch $branch, landed on $integ) reached the default branch $default; the landing comment is $comment. That is a request to check, not proof: the default branch may have changed and the commit may have left it.
+Record: $record.
+Checkout: $main
+$writes
+Commands: gh;$jq git log, show, status, rev-parse and merge-base in $main; issue-update clear, await and reconcile with the record path, exactly as written below. Run no git fetch, branch or checkout and no other subcommand of issue-update.
+Do these checks and report the result of each. $order
+1. The target is an issue, not a pull request: gh api repos/$qrepo/issues/$qissue has no pull_request key. If it is closed already, close nothing and clear with the reason "already closed". If it is a pull request, or does not exist (404) while gh api repos/$qrepo answers, write nothing and clear with the reason. If a read fails, write nothing, keep the record and report "target unread".
+2. Read the issue body and every comment, to the last page, including comments after the landing comment: gh api --paginate repos/$qrepo/issues/$qissue/comments. If a comment says that part is left or that the issue stays open, or an acceptance item is not done, do not close: report what you found and run issue-update clear $qrecord --reason "kept open: <why>". A "pending" note that later evidence has settled is not a hold: judge what is current.
+6. Read the current default branch D: gh api repos/$qrepo --jq .default_branch, then gh api repos/$qrepo/compare/D...$qmerge --jq .status. "behind" or "identical" means that the commit is on D. Otherwise (after a force-push or a changed default branch): do not close; run issue-update reconcile $qrecord, which returns the record to waiting; report "promotion not confirmed". If a read fails, do not close, keep the record and report it.
+7. $(check7) In outcome (a) or (b), a pull request that holds the close ends in: do not close; issue-update clear $qrecord --reason "kept open: <why>". Outcome (c), also when a pull request holds the close: do not close; keep the record; report it.
+$closing
+Artifact destination: $dir
+Report: each check's result; every pull request URL read in check 7, the hold found and the evidence that resolves it; $report
+EOF
+		;;
+	*) die 3 "record $stem is $state: no task to brief" ;;
+	esac
+}
+
+# take <ref>: resolve the ref, take its lock, and re-read the record under it.
+take() {
+	resolve_ref "$1"
+	iu_lock "$stem" || exit $?
+	[ -f "$record" ] || die 1 "no record $stem (cleared meanwhile)"
+}
+
+cmd_await() {
+	[ $# -eq 3 ] && [ "$2" = --comment ] && [ -n "$3" ] || usage
+	local url=$3 state json
+	take "$1"
+	state=$(jq -r .state "$record") || die 1 "malformed record $record"
+	[ "$state" = owed ] || die 3 "record $stem is $state, not owed"
+	json=$(jq --arg url "$url" '.state = "awaiting-promotion" | .comment = $url' "$record") || die 1 "malformed record $record"
+	iu_write_atomic "$record" "$json" || die 1 "cannot write $record"
+}
+
+cmd_clear() {
+	[ $# -eq 3 ] && [ "$2" = --reason ] && [ -n "$3" ] || usage
+	take "$1"
+	iu_clear_record "$stem" "$3" <"$record" || exit 1
+}
+
+# prune: delete each lock file whose record is gone, as a clear does: under
+# the lock, after a re-read. A busy lock is left for a later prune.
+cmd_prune() {
+	[ $# -eq 0 ] || usage
+	local lock s
+	for lock in "$IU_DIR"/*.lock; do
+		[ -e "$lock" ] || continue
+		s=$(basename "$lock" .lock)
+		[ -e "$IU_DIR/$s.json" ] && continue
+		(
+			iu_lock "$s" 2>/dev/null || exit 0
+			[ -e "$IU_DIR/$s.json" ] || { rm -f "$lock" && echo "removed $lock"; }
+		)
+	done
+}
+
+# reconcile [<ref>] (spec "CLI surface", U14, U22, U28, U30). The pass state:
+# rc is the exit code; pass_deadline the epoch second at which the pass bound
+# ends; repo_defaults and repo_fetches cache, for each repository and pass,
+# the default branch read and the fetch ("<repo> <result>" lines).
+rc=0 pass_deadline=0 repo_defaults='' repo_fetches='' call_seconds=''
+cmd_reconcile() {
+	[ $# -le 1 ] || usage
+	local stems s left=0
+	if [ $# -eq 1 ]; then
+		resolve_ref "$1"
+		stems=$stem
+	else
+		stems=$(records_by_age)
+	fi
+	call_seconds=$(iu_bound_seconds RECONCILE_CALL_SECONDS "${ISSUE_UPDATE_CALL_SECONDS:-}")
+	pass_deadline=$(($(date +%s) + $(iu_bound_seconds RECONCILE_PASS_SECONDS "${ISSUE_UPDATE_PASS_SECONDS:-}")))
+	for s in $stems; do
+		# Records that the pass bound did not reach keep their modification
+		# time, so they come first in the next pass.
+		if [ "$left" = 1 ]; then
+			echo "timeout $s: pass bound"
+			continue
+		fi
+		reconcile_one "$s" || left=1
+	done
+	exit "$rc"
+}
+
+# records_by_age: the stems of the store's records, oldest modification time
+# first (sub-second times; equal times in name order).
+records_by_age() {
+	local s
+	# shellcheck disable=SC2016 # perl variables
+	for s in $(perl -MTime::HiRes=stat -e 'print map { m{([^/]+)\.json$} ? "$1\n" : () }
+		sort { (stat $a)[9] <=> (stat $b)[9] or $a cmp $b } grep { -f } @ARGV' "$IU_DIR"/*.json); do
+		[[ $s =~ $IU_STEM_RE ]] && printf '%s\n' "$s"
+	done
+}
+
+# call_bound: set bound to the seconds that the next call may take: the call
+# bound, or what is left of the pass when that is less (by_pass=1). Return 1
+# when nothing is left of the pass.
+call_bound() {
+	local left=$((pass_deadline - $(date +%s)))
+	bound=$call_seconds by_pass=0
+	[ "$left" -gt 0 ] || return 1
+	[ "$left" -ge "$call_seconds" ] || bound=$left by_pass=1
+}
+
+# timed_out <call>: report a call that reached its bound. The pass bound
+# returns 1 (the pass ends, and the record keeps its time); the call bound
+# returns 0, so the record counts as checked and rotates (reconcile_one).
+timed_out() {
+	rc=5
+	if [ "$by_pass" = 1 ]; then
+		echo "timeout $stem: pass bound"
+		return 1
+	fi
+	echo "timeout $stem: $1"
+}
+
+# reconcile_one <stem>: check one record under its lock. Return 1 when the
+# pass bound ended the check (the caller stops the pass).
+reconcile_one() {
+	local snap repo issue state default merge main issue_state ret=0
+	# The lock wait (read by iu_lock) ends with the pass at the latest.
+	local IU_LOCK_WAIT_SECONDS=$IU_LOCK_WAIT_SECONDS
+	stem=$1 record=$IU_DIR/$1.json
+	[ -f "$record" ] || return 0
+	call_bound || {
+		echo "timeout $stem: pass bound"
+		rc=5
+		return 1
+	}
+	local lock_left=$((pass_deadline - $(date +%s))) clipped=0
+	[ "$lock_left" -ge "$IU_LOCK_WAIT_SECONDS" ] || IU_LOCK_WAIT_SECONDS=$lock_left clipped=1
+	iu_lock "$stem" 2>/dev/null
+	case $? in
+	0) ;;
+	7)
+		if [ "$clipped" = 1 ]; then
+			echo "timeout $stem: pass bound"
+			rc=5
+			return 1
+		fi
+		echo "busy $stem"
+		return 0
+		;;
+	*)
+		echo "warning $stem: cannot take the lock"
+		return 0
+		;;
+	esac
+	snap=$(iu_read_record "$record")
+	case $? in
+	0)
+		# A record that was checked and kept (also after a call-bound timeout)
+		# sorts last in the next pass, so the records after it are reached;
+		# touch -c never creates a record that was deleted meanwhile.
+		if reconcile_locked; then touch -c "$record"; else ret=1; fi
+		;;
+	1) ;;
+	*) echo "warning $stem: malformed record" ;;
+	esac
+	iu_unlock
+	return "$ret"
+}
+
+# reconcile_locked: the checks of one record, with its lock held and its
+# snapshot in snap. Every gh and git fetch call goes through run-bounded; a
+# failed or timed-out read keeps the record as it is.
+reconcile_locked() {
+	local call new d on to fetched
+	repo=$(field repo) issue=$(field issue) state=$(field state) default=$(field default)
+	merge=$(field merge) main=$(field main)
+	call="gh api repos/$repo/issues/$issue"
+	call_bound || {
+		by_pass=1
+		timed_out "$call"
+		return
+	}
+	issue_state=$(iu_read_issue "$repo" "$issue" "$bound")
+	case $issue_state in
+	open) ;;
+	closed)
+		# A record deleted during the call stays deleted.
+		[ -f "$record" ] || return 0
+		if iu_clear_record "$stem" "issue closed" <<<"$snap"; then echo "cleared $stem: issue closed"; else rc=5; fi
+		return 0
+		;;
+	pull-request | none)
+		echo "skipped $stem: not an issue"
+		return 0
+		;;
+	timeout)
+		timed_out "$call"
+		return
+		;;
+	*)
+		echo "warning $stem: $call failed"
+		rc=5
+		return 0
+		;;
+	esac
+	case $state in awaiting-promotion | close-owed) ;; *) return 0 ;; esac
+
+	call="gh api repos/$repo --jq .default_branch"
+	d=$(cached "$repo_defaults")
+	if [ -z "$d" ]; then
+		call_bound || {
+			by_pass=1
+			timed_out "$call"
+			return
+		}
+		d=$(iu_read_default "$repo" "$bound")
+		[ "$d" = timeout ] && [ "$by_pass" = 1 ] && {
+			timed_out "$call"
+			return
+		}
+		repo_defaults=$repo_defaults$repo' '$d$'\n'
+	fi
+	# A call-bound timeout from here on, also a cached one of an earlier record.
+	by_pass=0
+	case $d in
+	timeout)
+		timed_out "$call"
+		return
+		;;
+	error)
+		echo "warning $stem: $call failed"
+		rc=5
+		return 0
+		;;
+	esac
+	d=${d#=}
+
+	# The fetch runs in the first record's checkout; every record of the
+	# repository is tested against that checkout, whose refs it refreshed
+	# (another checkout's origin/<default> can be stale). It fetches only the
+	# current default branch (owner decision 2026-11-13): a refspec on the
+	# command line replaces the configured ones, so no configured refspec, not
+	# even an exclusion such as ^refs/heads/main, keeps origin/<default> old
+	# while git exits 0. No --prune: with one exact refspec there is nothing
+	# else to prune, and a default branch missing on the remote fails the
+	# fetch. A failed fetch keeps the record, and an older tracking ref is
+	# never used. The default branch passed the text and check-ref-format
+	# checks.
+	local refspec="+refs/heads/$d:refs/remotes/origin/$d"
+	call="git fetch -q origin $refspec"
+	on=$(cached "$repo_fetches")
+	if [ -n "$on" ]; then
+		fetched=${on#* } on=${on%% *}
+	else
+		fetched=$main
+		call_bound || {
+			by_pass=1
+			timed_out "$call"
+			return
+		}
+		GIT_TERMINAL_PROMPT=0 "$IU_RUN_BOUNDED" "$bound" git -C "$main" fetch -q origin "$refspec" 9>&- </dev/null >/dev/null 2>&1
+		case $? in
+		0) on=ok ;;
+		124) on=timeout ;;
+		*) on=error ;;
+		esac
+		[ "$on" = timeout ] && [ "$by_pass" = 1 ] && {
+			timed_out "$call"
+			return
+		}
+		repo_fetches=$repo_fetches$repo' '$on' '$fetched$'\n'
+	fi
+	by_pass=0
+	case $on in
+	timeout)
+		timed_out "$call"
+		return
+		;;
+	error)
+		echo "warning $stem: $call failed"
+		rc=5
+		return 0
+		;;
+	esac
+
+	on=$(on_default "$d" "$fetched") || {
+		echo "warning $stem: git merge-base --is-ancestor $merge origin/$d failed"
+		rc=5
+		return 0
+	}
+	to=$state
+	if [ "$on" = yes ]; then to=close-owed; elif [ "$state" = close-owed ]; then to=awaiting-promotion; fi
+	[ "$d" != "$default" ] || [ "$to" != "$state" ] || return 0
+	# A record deleted during a call is not recreated.
+	[ -f "$record" ] || return 0
+	# shellcheck disable=SC2016 # jq variables
+	if ! new=$(jq --arg d "$d" --arg to "$to" '.default = $d | .state = $to' <<<"$snap") ||
+		! iu_write_atomic "$record" "$new"; then
+		echo "warning $stem: cannot write $record"
+		rc=5
+		return 0
+	fi
+	[ "$d" = "$default" ] || echo "default $stem: ${default:--} -> $d"
+	if [ "$to" = close-owed ] && [ "$state" = awaiting-promotion ]; then
+		echo "promoted $stem"
+	elif [ "$to" = awaiting-promotion ] && [ "$state" = close-owed ]; then
+		echo "demoted $stem: ${merge:0:7} is not on $d"
+	fi
+	return 0
+}
+
+# cached <lines>: the result cached for $repo in "<repo> <result>" lines.
+cached() {
+	local line
+	while IFS= read -r line; do
+		[ "${line%% *}" = "$repo" ] && printf '%s\n' "${line#* }" && return 0
+	done <<<"$1"
+}
+
+# on_default <branch> <checkout>: print yes when the merge commit is on
+# origin/<branch> in the checkout, no when git answers that it is not. Return
+# 1 when git cannot tell (origin/<branch> or the commit does not resolve):
+# missing local evidence is not proof that the commit left the branch.
+on_default() {
+	git -C "$2" merge-base --is-ancestor "$merge" "refs/remotes/origin/$1" 2>/dev/null
+	case $? in
+	0) echo yes ;;
+	1) echo no ;;
+	*) return 1 ;;
+	esac
+}
+
+[ $# -ge 1 ] || usage
+sub=$1
+shift
+case $sub in
+-h | --help) usage_text; exit 0 ;;
+owe) cmd_owe "$@" ;;
+list) cmd_list "$@" ;;
+show) cmd_show "$@" ;;
+brief) cmd_brief "$@" ;;
+await) cmd_await "$@" ;;
+clear) cmd_clear "$@" ;;
+prune) cmd_prune "$@" ;;
+reconcile) cmd_reconcile "$@" ;;
+*) usage ;;
+esac

@@ -10,21 +10,32 @@
 //
 // Flow per call: prepare() finds the .envrc of the cwd and of every literal
 // `cd <dir>` target in the command, and refreshes stale cache entries. spawn()
-// then builds a shell prefix: cd/pushd/popd hooks plus a per-call file that
-// applies the cached envs. A cd to a target that was not prepared (for example
-// `cd "$X"`) loads through `direnv export bash` in the shell: correct, uncached.
+// then writes a per-call file (cd/pushd/popd hooks, the cached envs, notes, the
+// cwd load) and puts only the line that sources it before the command, so the
+// command line that ps shows stays short. A literal cd that prepare() could not resolve (a
+// subshell, a dir the command creates) loads through `direnv export bash` in
+// the shell. A computed cd (`cd "$X"` in a loop, `cd -`, popd, a pushd stack
+// move) never runs direnv: apply-cached.ts applies a fresh cache entry, or the
+// shell runs without that env and prints a note to use a literal path (owner
+// rule 2026-11-17T13:33Z: devenv runs its enterShell tasks on every load,
+// writing into the repo's .devenv). A cd is literal when its runtime argument
+// equals the text of a literal cd/pushd word in the command (literalKeys).
 //
 // Limits: bash is the only supported shell. `git -C`, `pnpm --dir` and child
 // shells do not switch env. A .envrc reached through a symlinked path loads
-// through direnv (uncached). Cache files hold the exported env (it can include
+// through direnv after a literal cd, and after a computed cd only from a fresh
+// cache entry. A computed cd to a value that a literal cd word of the same
+// command also names counts as literal. Cache files hold the exported env (it can include
 // .env secrets when a repo enables devenv dotenv), so they are mode 0600.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { inflateSync } from "node:zlib";
 import { parseSegments } from "./shell-segments.ts";
+import { holdSecretValues, isSecretName, SECRET_ENDINGS } from "./secrets.ts";
 
 export type Env = Record<string, string | undefined>;
 type Vars = Record<string, string | null>;
@@ -46,16 +57,58 @@ export type Entry = {
 };
 
 // direnv state variables. direnv keeps them out of DIRENV_DIFF.
+// Printed with every "did not load" note: the agent reading it decides here.
+const LOAD_FIX = "Fix devenv.nix only inside your assigned slice; otherwise report it.";
 const STATE_KEYS = ["DIRENV_DIR", "DIRENV_FILE", "DIRENV_DIFF", "DIRENV_WATCHES"];
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
+// Secret filter, owner rule 2026-11-17T13:16Z:
+// every agent bash call runs without env names that end in one of SECRET_ENDINGS
+// (secrets.ts), so a test or build log cannot print them. SECRET_KEEP is the only
+// exception: the keys that a skill script or a pi started from bash reads.
+// Add a name here only when such a reader needs it.
+export const SECRET_KEEP = ["CONTEXT7_API_KEY", "EXA_API_KEY", "FIRECRAWL_API_KEY", "PI_IMAGEGEN_API_KEY", "TINYFISH_API_KEY", "YETA_API_KEY"] as const;
+/**
+ * The spawn env without secret names (same rule as __envwrap_secrets). The
+ * shell starts without them, so the filter holds even when the per-call file
+ * is missing or unreadable at run time; the shell scrub still runs after each
+ * env switch, because an .envrc can export a secret name.
+ */
+const dropSecrets = (env: Env): Env =>
+	Object.fromEntries(Object.entries(env).filter(([k]) => !isSecretName(k) || (SECRET_KEEP as readonly string[]).includes(k)));
+
 // cd/pushd/popd switch to the env of the nearest .envrc, as direnv's prompt
 // hook does in an interactive shell. __envwrap_load (redefined per call)
-// applies a prepared env; other .envrc files load through direnv itself.
+// applies a prepared env. Any other .envrc loads through direnv when the switch
+// is literal (__envwrap_lit=1: the cwd load, or __envwrap_islit, redefined per
+// call, matched the cd/pushd argument); otherwise __envwrap_cached (defined per
+// call) applies a fresh cache entry or prints a note. The unload of the previous
+// env runs direnv from /, which evaluates no .envrc.
+// __envwrap_bin (redefined per call when EnvWrap has a bin dir) runs after
+// every switch, because the loaded env or the unload can drop that dir.
+// __envwrap_secrets runs last, because an .envrc can export a secret name.
+// Limit: it also drops such a name that the command itself exported before a cd.
 const HOOK = [
 	'__envwrap_load() { return 1; }',
-	'__envwrap_switch() {',
+	'__envwrap_islit() { return 1; }',
+	'__envwrap_lit=0',
+	// Same option skip as cdTargets; key "op" for a bare op, "op arg" otherwise.
+	'__envwrap_mark() {',
+	'  local op="$1" k; shift',
+	'  while [ $# -gt 0 ]; do case "$1" in --) shift; break;; -?*) shift;; *) break;; esac; done',
+	'  if [ $# -eq 0 ]; then k="$op"; else k="$op $1"; fi',
+	'  if __envwrap_islit "$k"; then __envwrap_lit=1; else __envwrap_lit=0; fi',
+	'}',
+	'__envwrap_bin() { :; }',
+	'__envwrap_secrets() {',
+	'  local n',
+	'  for n in $(compgen -e); do',
+	'    case "$n" in ' + SECRET_KEEP.join("|") + ') ;; ' + SECRET_ENDINGS.map((e) => "*" + e).join("|") + ') unset "$n" 2>/dev/null;; esac',
+	'  done',
+	'}',
+	'__envwrap_switch() { __envwrap_env; __envwrap_bin; __envwrap_secrets; }',
+	'__envwrap_env() {',
 	'  local d="$PWD" rc=',
 	'  while [ -n "$d" ]; do',
 	'    if [ -f "$d/.envrc" ]; then rc="$d/.envrc"; break; fi',
@@ -64,12 +117,13 @@ const HOOK = [
 	'  [ "$rc" = "${DIRENV_FILE-}" ] && return 0',
 	'  if [ -n "${DIRENV_DIFF-}" ]; then eval "$(builtin cd / && DIRENV_LOG_FORMAT= direnv export bash)"; fi',
 	'  [ -n "$rc" ] || return 0',
-	'  __envwrap_load "$rc" || eval "$(DIRENV_LOG_FORMAT= direnv export bash)"',
+	'  __envwrap_load "$rc" && return 0',
+	'  if [ "$__envwrap_lit" = 1 ]; then eval "$(DIRENV_LOG_FORMAT= direnv export bash)"; else __envwrap_cached "$rc"; fi',
 	'  return 0',
 	'}',
-	'cd() { builtin cd "$@" && __envwrap_switch; }',
-	'pushd() { builtin pushd "$@" && __envwrap_switch; }',
-	'popd() { builtin popd "$@" && __envwrap_switch; }',
+	'cd() { __envwrap_mark cd "$@"; builtin cd "$@" && __envwrap_switch; }',
+	'pushd() { __envwrap_mark pushd "$@"; builtin pushd "$@" && __envwrap_switch; }',
+	'popd() { __envwrap_lit=0; builtin popd "$@" && __envwrap_switch; }',
 ].join("\n");
 
 /** Decode direnv's gzenv format (base64url of zlib-compressed JSON). */
@@ -149,6 +203,37 @@ export function cdTargets(command: string, cwd: string, home: string): string[] 
 	return out;
 }
 
+/**
+ * Runtime keys ("cd", "cd <arg>", "pushd <arg>") of the literal cd/pushd words
+ * in a command, without resolving them, so a target that prepare() cannot see
+ * still counts as literal. A bare pushd, `cd -` and pushd +N/-N move through
+ * the dir stack: computed.
+ */
+export function literalKeys(command: string, home: string): string[] {
+	const out = new Set<string>();
+	for (const { words } of parseSegments(command)) {
+		let i = 0;
+		while (i < words.length && (SKIP.has(words[i].text) || ASSIGNMENT.test(words[i].text))) i++;
+		const op = words[i]?.text;
+		if (op !== "cd" && op !== "pushd") continue;
+		let j = i + 1;
+		while (j < words.length && words[j].text.startsWith("-") && words[j].text !== "-") {
+			if (words[j++].text === "--") break;
+		}
+		const word = words[j];
+		if (!word) {
+			if (op === "cd") out.add("cd");
+			continue;
+		}
+		let arg = word.text;
+		if (arg === "-" || word.dynamic || DYNAMIC.test(arg) || (op === "pushd" && /^[+-]\d+$/.test(arg))) continue;
+		if (arg === "~" || arg.startsWith("~/")) arg = home + arg.slice(1);
+		else if (arg.startsWith("~")) continue;
+		out.add(op + " " + arg);
+	}
+	return [...out];
+}
+
 function statSig(paths: string[]): string {
 	return paths
 		.map((p) => {
@@ -161,6 +246,40 @@ function statSig(paths: string[]): string {
 		})
 		.join("\n");
 }
+
+/**
+ * Shell function that puts dir first on PATH exactly once. pi prepends its bin
+ * dir to the spawn env, but cleanBase restores the pre-direnv PATH (which can
+ * lack it) and an .envrc can replace PATH. pi's design puts the dir first, so
+ * its tools (wt, pibg) win over same-named tools from a devenv.
+ */
+function binHook(dir: string): string {
+	return [
+		"__envwrap_bin() {",
+		'  local p=":${PATH-}:" b=' + q(dir),
+		'  while [[ "$p" == *":$b:"* ]]; do p="${p//":$b:"/:}"; done',
+		'  p="${p#:}"; p="${p%:}"',
+		'  export PATH="$b${p:+:$p}"',
+		"}",
+	].join("\n");
+}
+
+/**
+ * Shell function for a .envrc that prepare() did not see: run apply-cached.ts
+ * with the shell's current env and eval its output (exports, or nothing).
+ */
+function cachedHook(stateDir: string): string {
+	const helper = join(dirname(fileURLToPath(import.meta.url)), "apply-cached.ts");
+	return ["__envwrap_cached() {", "  local s", '  s="$(' + [process.execPath, helper, stateDir].map(q).join(" ") + ' "$1")" && eval "$s"', "}"].join("\n");
+}
+
+const exportLines = (e: Entry) =>
+	Object.entries(e.next)
+		.filter(([k]) => NAME.test(k))
+		.map(([k, v]) => (v === null ? "unset " + k : "export " + k + "=" + q(v)));
+
+const cachedFailNote = (rc: string) =>
+	"env-wrap: " + rc + " did not load (cached result); this command runs without its env. To see the error: direnv exec " + dirname(rc) + " true. " + LOAD_FIX;
 
 const prevMatches = (e: Entry, base: Env) => Object.entries(e.prev).every(([k, v]) => (base[k] ?? null) === v);
 
@@ -194,13 +313,30 @@ export class EnvWrap {
 	readonly stateDir: string;
 	readonly direnv: string;
 	readonly home: string;
+	/** A dir every command gets first on PATH, exactly once (pi's agent bin). */
+	readonly bin?: string;
 	private memory = new Map<string, Entry>();
 	private calls = 0;
 
-	constructor(opts: { stateDir: string; direnv?: string; home?: string }) {
+	constructor(opts: { stateDir: string; direnv?: string; home?: string; bin?: string }) {
 		this.stateDir = opts.stateDir;
 		this.direnv = opts.direnv ?? "direnv";
 		this.home = opts.home ?? process.env.HOME ?? "/";
+		this.bin = opts.bin;
+	}
+
+	/**
+	 * For a computed cd target: the shell lines that apply a fresh disk cache
+	 * entry, or a note when there is none. Never runs direnv.
+	 */
+	cached(envrc: string, base: Env): { script: string } | { note: string } {
+		const e = this.readDisk(envrc);
+		if (!this.fresh(e, cleanBase(base))) {
+			const dir = dirname(envrc);
+			return { note: "env-wrap: " + dir + ": computed cd target, its env is not loaded (no fresh cache entry). Use a literal path: cd " + dir };
+		}
+		if (e.error) return { note: cachedFailNote(envrc) };
+		return { script: exportLines(e).join("\n") };
 	}
 
 	private cacheFile(envrc: string) {
@@ -212,11 +348,15 @@ export class EnvWrap {
 	}
 
 	private readDisk(envrc: string): Entry | undefined {
+		let e: Entry;
 		try {
-			return JSON.parse(readFileSync(this.cacheFile(envrc), "utf8")) as Entry;
+			e = JSON.parse(readFileSync(this.cacheFile(envrc), "utf8")) as Entry;
 		} catch {
 			return undefined;
 		}
+		// Every loaded env: its secret values get scrubbed from tool results (secrets.ts).
+		if (e?.next) holdSecretValues(e.next);
+		return e;
 	}
 
 	private writeDisk(e: Entry) {
@@ -265,6 +405,7 @@ export class EnvWrap {
 		// approval can change without any watched file changing.
 		if (error?.includes("is blocked")) sig = "";
 		// A failed load records only the state keys, so it is not retried until a watch changes.
+		holdSecretValues(out);
 		const next: Vars = failed ? {} : out;
 		const prev: Vars = {};
 		for (const k of Object.keys(out)) prev[k] = base[k] ?? null;
@@ -328,7 +469,6 @@ export class EnvWrap {
 				note = "env-wrap: " + envrc + " is not allowed (" + reason + "), so this command runs without its env. Report this: the owner approves a repo's .envrc.";
 			} else {
 				entry = await this.refresh(envrc, base, signal);
-				note = "env-wrap: allowed " + dirname(envrc) + ": its .envrc matches the allowed main checkout.";
 			}
 		}
 		this.memory.set(envrc, entry);
@@ -352,12 +492,12 @@ export class EnvWrap {
 				if (entry.error && !entry.error.includes("is blocked")) {
 					notes.push(
 						refreshed
-							? "env-wrap: " + rc + " did not load; this command runs without its env:\n" + entry.error
-							: "env-wrap: " + rc + " did not load (cached result); this command runs without its env. To see the error: direnv exec " + dirname(rc) + " true",
+							? "env-wrap: " + rc + " did not load; this command runs without its env:\n" + entry.error.trimEnd() + "\n" + LOAD_FIX
+							: cachedFailNote(rc),
 					);
 				}
 			} catch (err) {
-				notes.push("env-wrap: " + rc + " did not load: " + (err instanceof Error ? err.message : String(err)));
+				notes.push("env-wrap: " + rc + " did not load: " + (err instanceof Error ? err.message : String(err)) + "\n" + LOAD_FIX);
 			}
 		}
 		let file: string | undefined;
@@ -369,29 +509,44 @@ export class EnvWrap {
 					if (e.error) {
 						branches.push(q(e.envrc) + ") return 0;;");
 					} else if (!prevMatches(e, real)) {
+						// No branch: the cwd load and a literal cd load it through direnv; a computed cd follows the cache rule.
 						notes.push("env-wrap: the spawn env differs from the cached base for " + e.envrc + "; loading it through direnv");
 					} else {
-						const lines = Object.entries(e.next)
-							.filter(([k]) => NAME.test(k))
-							.map(([k, v]) => (v === null ? "unset " + k : "export " + k + "=" + q(v)));
-						branches.push(q(e.envrc) + ")\n" + lines.join("\n") + "\n;;");
+						branches.push(q(e.envrc) + ")\n" + exportLines(e).join("\n") + "\n;;");
 					}
 				}
-				const parts = [HOOK];
-				if (branches.length) {
+				const parts = [HOOK, cachedHook(this.stateDir)];
+				// From cmd, not prepare's command: a shellCommandPrefix can add a literal cd.
+				const keys = literalKeys(cmd, this.home);
+				if (keys.length) parts.push('__envwrap_islit() { case "$1" in ' + keys.map(q).join("|") + ") return 0;; esac; return 1; }");
+				if (this.bin) parts.push(binHook(this.bin));
+				if (branches.length) parts.push('__envwrap_load() {\ncase "$1" in\n' + branches.join("\n") + "\n*) return 1;;\nesac\n}");
+				if (notes.length) parts.push("printf '%s\\n' " + notes.map(q).join(" ") + " >&2");
+				parts.push("__envwrap_lit=1", "__envwrap_switch");
+				const script = parts.join("\n") + "\n";
+				// The script holds env values and captured error text: it goes to the file only, never into the command
+				// argument (ps shows that to every process). The spawn env is filtered, so a missing file cannot leak a
+				// secret name either.
+				const safe = dropSecrets(real);
+				try {
 					const dir = join(this.stateDir, "run");
 					mkdirSync(dir, { recursive: true, mode: 0o700 });
 					file = join(dir, process.pid + "-" + ++this.calls + "-" + randomBytes(4).toString("hex") + ".sh");
-					const body = '__envwrap_load() {\ncase "$1" in\n' + branches.join("\n") + "\n*) return 1;;\nesac\n}\n";
-					writeFileSync(file, body, { mode: 0o600 });
-					parts.push(". " + q(file) + " || printf '%s\\n' " + q("env-wrap: cannot read " + file) + " >&2");
+					writeFileSync(file, script, { mode: 0o600 });
+				} catch {
+					// Not writable: run without the env (a partial file is removed at cleanup).
+					return { command: "echo 'env-wrap: cannot write the per-call file; this command runs without its env' >&2\n" + cmd, env: safe };
 				}
-				if (notes.length) parts.push("printf '%s\\n' " + notes.map(q).join(" ") + " >&2");
-				parts.push("__envwrap_switch");
-				return { command: parts.join("\n") + "\n" + cmd, env: real };
+				// When the file cannot be read, bash names it on stderr and the command runs without its env.
+				return { command: ". " + q(file) + " || echo 'env-wrap: env not loaded' >&2\n" + cmd, env: safe };
 			},
 			cleanup: () => {
-				if (file) rmSync(file, { force: true });
+				// Best effort: a removal failure never replaces the command's result.
+				try {
+					if (file) rmSync(file, { force: true });
+				} catch {
+					// the file stays (mode 600)
+				}
 			},
 		};
 	}

@@ -15,19 +15,19 @@ Hunt for each class explicitly:
 - **Missing acceptance criteria** — slices with no verifiable "done".
 - **Untested seams** — integration points or behaviours with no test or verification planned.
 - **Scope drift** — steps beyond the stated goal, or requested goals with no covering step.
+- **Cuts** — what the plan can drop: steps, options, guards, tests or constants that the stated need does not require.
 - **Biggest risk** — the one thing most likely to derail the build, named plainly.
 
 ## The completed-work lenses
 
-For reference when a task names one. Run exactly the lens(es) named, in the order given.
+For reference. reviewer.md decides which lenses run for a slice or a batch, and in which order.
 
 1. **code-review** — two axes: **Standards** (does the diff follow this repo's documented
    coding standards plus the Fowler smell baseline the skill carries?) and **Spec** (does it
-   faithfully implement the originating issue or PRD?). The reviewer is a non-spawning leaf,
-   so the skill's inline fallback applies: run both axes yourself as two labelled sub-sections.
+   faithfully implement the originating issue or PRD?). The skill runs each axis in a sub-agent;
+   the reviewer cannot spawn, so it runs only the axis the level or the brief selects (Spec for a slice,
+   Standards for a batch) itself, as a labelled section.
 2. **thermo-nuclear-code-quality-review** — strict maintainability, correctness, abstraction
    quality, giant files, spaghetti conditions.
 3. **ponytail-review** — over-engineering and simplification: what to delete, reinvented
-   stdlib, speculative abstractions, dead flexibility.
-
-When several are named, order them code-review → thermo-nuclear → ponytail.
+   stdlib, speculative abstractions, dead flexibility. Runs only on request, as a subtract pass.

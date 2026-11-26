@@ -1,0 +1,94 @@
+#!/usr/bin/perl
+# run-bounded: run a command with a time bound over its whole process tree
+# (spec docs/specs/issue-update-flow.md, U29).
+# Usage: run-bounded <seconds> <command> [args...]
+#
+# The command runs in its own process group. run-bounded waits until the
+# command has ended and no other process is left in its group, then exits with
+# the command's exit code (128 + n when signal n ended it). At the bound it
+# sends TERM to the group, KILL one second later to what is left, and exits
+# 124: no descendant survives and none keeps an inherited output pipe open, so
+# a captured call returns at the bound. ("perl -e 'alarm shift; exec @ARGV'"
+# ends only the command, not its children: spec "Facts".)
+# INT, TERM and HUP that run-bounded receives go to the group; what is left of
+# the group one second later gets KILL, and run-bounded exits 128 + n. The
+# KILL step is needed because a non-interactive bash starts its background
+# jobs with INT ignored.
+# A descendant that leaves the group (setsid) is not reached: accepted limit.
+# Exit: the command's code; 124 bound reached; 127 command not runnable;
+# 2 usage error.
+use strict;
+use warnings;
+use POSIX qw(WNOHANG setpgid _exit);
+use Time::HiRes qw(time sleep);
+
+use constant {
+	GRACE_SECONDS => 1,    # from TERM (or a passed signal) to KILL
+	POLL_SECONDS  => 0.05,
+	EXIT_TIMEOUT  => 124,
+};
+
+if (@ARGV < 2 || $ARGV[0] !~ /^[0-9]+$/) {
+	print STDERR "usage: run-bounded <seconds> <command> [args...]\n";
+	exit 2;
+}
+my $bound = shift @ARGV;
+
+my $pid = fork;
+defined $pid or die "run-bounded: fork failed: $!\n";
+if ($pid == 0) {
+	setpgid(0, 0);
+	{ no warnings 'exec'; exec { $ARGV[0] } @ARGV; }
+	print STDERR "run-bounded: cannot run $ARGV[0]: $!\n";
+	_exit(127);
+}
+# Also set in the parent, so the group exists before any signal is sent to it.
+setpgid($pid, $pid);
+
+my ($status, $got);
+my %signo = (INT => 2, HUP => 1, TERM => 15);
+for my $name (keys %signo) {
+	$SIG{$name} = sub { $got //= $name; kill $name, -$pid };
+}
+
+sub reap { my $r = waitpid($pid, WNOHANG); $status = $? if $r == $pid; }
+# A group with no process left: killpg(pgid, 0) fails (ESRCH).
+sub group_gone { return !kill(0, -$pid); }
+
+# Wait up to $secs for the group to empty; true when it did.
+sub wait_gone {
+	my ($secs) = @_;
+	my $until = time + $secs;
+	while (time < $until) {
+		reap() unless defined $status;
+		return 1 if defined $status && group_gone();
+		sleep POLL_SECONDS;
+	}
+	reap() unless defined $status;
+	return defined $status && group_gone();
+}
+
+# KILL what is left, then wait for the group to empty, so that a caller that
+# checks a descendant's pid after run-bounded returns finds it gone.
+sub end_group {
+	kill 'KILL', -$pid unless wait_gone(GRACE_SECONDS);
+	unless (defined $status) { waitpid($pid, 0); $status = $?; }
+	wait_gone(GRACE_SECONDS);
+}
+
+my $deadline = time + $bound;
+while (1) {
+	reap() unless defined $status;
+	last if defined $status && group_gone();
+	if (defined $got) {
+		end_group();
+		exit 128 + $signo{$got};
+	}
+	if (time >= $deadline) {
+		kill 'TERM', -$pid;
+		end_group();
+		exit EXIT_TIMEOUT;
+	}
+	sleep POLL_SECONDS;
+}
+exit($status & 127 ? 128 + ($status & 127) : $status >> 8);

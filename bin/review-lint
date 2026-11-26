@@ -1,0 +1,101 @@
+#!/bin/bash
+# review-lint: check that every P0/P1 finding in a review report carries a
+# non-empty Reachable field (spec workflow-program-2026-11, F1 and W7).
+# Usage: review-lint <report>
+# The report follows ~/.pi/agent/templates/review-report-template.md. Only the
+# "## Findings" section is read; lines inside ``` or ~~~ code fences are
+# ignored, so fenced examples are neither the heading nor findings. A finding
+# is a top-level bullet that starts with [P0] or [P1], bold allowed
+# (**[P1]**); its indented continuation lines belong to it. The field is
+# "Reachable" plus optional words, then a colon and a value, for example
+# "Reachable: <value>" or "Reachable on this host: <value>". It starts a line
+# (after an optional bullet) or follows a sentence end (". Reachable: ...").
+# Bold or italic marks around it are ignored. Text inside inline code is not
+# a field, so a quoted `Reachable:` does not count. An empty value (after the
+# marks are removed) or the template's <...> placeholder counts as missing.
+# Exit: 0 every P0/P1 finding has the field (or there is none); 1 one or more
+# findings lack it (one line per finding on stdout); 2 usage error, unreadable
+# file, or no "## Findings" section.
+set -u
+
+if [ $# -ne 1 ]; then
+	echo "usage: review-lint <report>" >&2
+	exit 2
+fi
+report=$1
+if [ ! -f "$report" ] || [ ! -r "$report" ]; then
+	echo "review-lint: cannot read $report" >&2
+	exit 2
+fi
+
+NO_FINDINGS_SECTION=3
+# Prints the first line (bullet marker removed) of each P0/P1 finding that
+# lacks the field.
+missing=$(awk -v nosection=$NO_FINDINGS_SECTION '
+function has_reach(block,   lines, n, i, l, v) {
+	n = split(block, lines, "\n")
+	for (i = 1; i <= n; i++) {
+		l = lines[i]
+		# Inline code becomes an opaque token: a quoted field name is not a
+		# field, and a code value stays non-empty.
+		gsub(/`[^`]*`/, "CODE", l)
+		gsub(/[*_]/, "", l)
+		sub(/^[[:space:]]*([-+][[:space:]]+)?/, "", l)
+		while (match(l, /(^|[.;!?][[:space:]]+)Reachable[A-Za-z ]*:/)) {
+			l = substr(l, RSTART + RLENGTH)
+			v = l
+			sub(/[.;!?][[:space:]]+Reachable[A-Za-z ]*:.*/, "", v)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+			sub(/\.$/, "", v)
+			if (v != "" && v !~ /^<[^>]*>$/) return 1
+		}
+	}
+	return 0
+}
+function flush() {
+	if (open && !has_reach(block)) print first
+	open = 0
+}
+# Code fence boundaries (``` or ~~~, indented or not): skip the fence.
+/^[[:space:]]*(```|~~~)/ {
+	if (!infence && $0 !~ /^[[:space:]]/) flush()
+	infence = !infence
+	next
+}
+infence { next }
+/^## Findings[[:space:]]*$/ { flush(); infind = 1; found = 1; next }
+/^## / || /^# / { flush(); infind = 0; next }
+!infind { next }
+/^[-*][[:space:]]+(\*\*|__)?\[P[01]\]/ {
+	flush()
+	first = $0
+	sub(/^[-*][[:space:]]+/, "", first)
+	block = $0
+	open = 1
+	next
+}
+open && /^[[:space:]]+[^[:space:]]/ { block = block "\n" $0; next }
+{ flush() }
+END { flush(); if (!found) exit nosection }
+' "$report")
+rc=$?
+if [ "$rc" -eq "$NO_FINDINGS_SECTION" ]; then
+	echo "$report: no '## Findings' section; review-lint reads reports in the format of ~/.pi/agent/templates/review-report-template.md" >&2
+	exit 2
+fi
+[ "$rc" -eq 0 ] || exit 2
+
+if [ -z "$missing" ]; then
+	echo "$report: no P0/P1 finding lacks a Reachable field"
+	exit 0
+fi
+
+# Character-aware ${f:0:60} for findings with multibyte text (an em dash).
+LC_ALL=en_US.UTF-8
+while IFS= read -r f; do
+	# Text B7 (spec Appendix B7).
+	printf "%s: P0/P1 '%s' has no Reachable field. Add the command, caller path:line or config that produces the input on this host, or move it to Notes as P2 (reach not shown). Method: ~/.pi/agent/skills/blast-radius/SKILL.md\n" "$report" "${f:0:60}"
+done <<EOF
+$missing
+EOF
+exit 1

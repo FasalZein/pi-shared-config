@@ -4,18 +4,26 @@
 # Template: ~/.pi/agent/templates/ralph-lane-template.md
 #
 # Usage:
-#   ralph-lane <bundle.md> [repo]
+#   ralph-lane [--start] <bundle.md> [repo]
 #
 # Steps:
 #   1. Check the bundle: branch starts with an issue number, every item has a
-#      check, no item is pre-checked, every gate runs through heavy.
+#      check, no item is pre-checked.
 #   2. Refuse when the integration branch tracks files under .ralph/.
 #   3. Create the lane with wt new <branch> [repo].
 #   4. Add /.ralph/ to the repo's info/exclude (no repo file changes).
 #   5. Write .ralph/{prompt.md,items.json,plan.md,progress.md} in the lane.
 #   6. Print the pi commands. max-iterations = items + retries; retries come
 #      from "- retries: N" in the bundle, default one per item.
-# It does not start pi.
+# Without --start it does not start pi.
+#
+# --start: also start the printed commands in a new herdr pane, then write a
+# lane record for the lane watcher:
+#   ~/.pi/artifacts/<project>/lane-<branch>.json  (project = main checkout
+#   folder name, "/" in the branch becomes "-")
+#   {"lane", "report", "parent_session" (PI_SESSION_ID), "pane", "path"}
+# herdr calls: pane split (cwd and env of the printed cd line), agent start
+# --kind pi (waits until pi is ready), agent prompt (the /ralph-loop line).
 set -euo pipefail
 here=$(dirname "$0")
 
@@ -23,11 +31,19 @@ usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
 die() { echo "ralph-lane: $*" >&2; exit 1; }
 
 case "${1:-}" in -h|--help|help) usage; exit 0;; esac
+start=0
+if [ "${1:-}" = --start ]; then start=1; shift; fi
 [ $# -ge 1 ] && [ $# -le 2 ] || { usage >&2; exit 2; }
 bundle=$1; repo=${2:-.}
 [ -f "$bundle" ] || die "no bundle file: $bundle"
 bundle=$(cd "$(dirname "$bundle")" && pwd)/$(basename "$bundle")
 command -v jq >/dev/null || die "jq is required"
+if [ "$start" = 1 ]; then
+  command -v herdr >/dev/null || die "--start needs herdr on PATH"
+  # The watcher posts the lane's report into this session; without it the
+  # record has no destination.
+  [ -n "${PI_SESSION_ID:-}" ] || die "--start needs PI_SESSION_ID (run it from the parent pi session)"
+fi
 
 # body: the bundle without HTML comments (the template's usage notes).
 body=$(awk '
@@ -75,10 +91,6 @@ max=$((count + retries))
 gates=$(section Gates)
 gates_json=$(printf '%s\n' "$gates" | sed -nE 's/^- ([^:]+):[[:space:]]*(.+)$/\1\t\2/p' \
   | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], command: .[1]})')
-if bad=$(printf '%s\n' "$gates_json" | jq -r '.[] | select(.command | startswith("heavy ") | not) | "\(.name): \(.command)"' | grep .); then
-  die "gates must run through heavy (heavy -- <command>):
-$bad"
-fi
 
 # Refuse before creating anything when .ralph/ is tracked: the launcher's
 # bundle files would show as changes and could be committed or conflict.
@@ -87,6 +99,14 @@ main=$(git -C "$repo" worktree list --porcelain 2>/dev/null | awk '/^worktree /{
 integ=$(git -C "$main" symbolic-ref --quiet --short HEAD) || die "the main checkout $main is detached"
 if [ -n "$(git -C "$main" ls-tree -r --name-only "$integ" -- .ralph)" ]; then
   die "$integ tracks files under .ralph/; untrack them first (git rm -r --cached .ralph) so lane bundles stay out of commits"
+fi
+
+# --start: check that the lane record can be written before the lane and its
+# pane exist; a lane without a record never reaches the parent.
+record="$HOME/.pi/artifacts/$(basename "$main")/lane-${branch//\//-}.json"
+if [ "$start" = 1 ]; then
+  { mkdir -p "$(dirname "$record")" 2>/dev/null && [ -w "$(dirname "$record")" ]; } \
+    || die "cannot write the lane record folder $(dirname "$record")"
 fi
 
 out=$("$here/wt" new "$branch" "$repo") || die "wt new $branch failed: $out"
@@ -146,4 +166,26 @@ cat <<EOF
 cd '$path' && RALPH_BLOCKED_TOOLS=ask_user pi --name 'ralph $branch'
 # Then send this line in that pi session:
 /ralph-loop "@.ralph/prompt.md" --max-iterations=$max
+EOF
+[ "$start" = 1 ] || exit 0
+
+# Start the printed commands: the cd line's folder and env go to the new
+# pane's shell, pi starts in it, then the /ralph-loop line is sent.
+agent="ralph-${branch//\//-}"
+split=$(herdr pane split --direction right --cwd "$path" --env RALPH_BLOCKED_TOOLS=ask_user --no-focus) \
+  || die "herdr pane split failed: $split"
+pane=$(printf '%s\n' "$split" | jq -er '.result.pane.pane_id') || die "herdr pane split printed no pane id: $split"
+herdr agent start "$agent" --kind pi --pane "$pane" -- --name "ralph $branch" >/dev/null \
+  || die "herdr agent start $agent in pane $pane failed"
+# The record goes out before the prompt: the watcher counts a report as this
+# run's only when it is not older than the record.
+jq -n --arg lane "$branch" --arg report "$report" --arg parent "$PI_SESSION_ID" \
+  --arg pane "$pane" --arg path "$path" \
+  '{lane: $lane, report: $report, parent_session: $parent, pane: $pane, path: $path}' > "$record.tmp.$$"
+mv "$record.tmp.$$" "$record"
+herdr agent prompt "$agent" "/ralph-loop \"@.ralph/prompt.md\" --max-iterations=$max" >/dev/null \
+  || { rm -f "$record"; die "herdr agent prompt $agent failed (pane $pane)"; }
+cat <<EOF
+# Started in herdr pane $pane (agent $agent)
+# Lane record: $record
 EOF

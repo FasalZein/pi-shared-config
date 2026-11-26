@@ -10,6 +10,7 @@ SKILL_STORE_DIR="${SKILL_STORE_DIR:-$SOURCE_HOME/.agents}"
 
 ROOT_FILES=(
   AGENTS.md
+  APPEND_SYSTEM.md
   settings.json
   models.json
   keybindings.json
@@ -21,8 +22,23 @@ ROOT_FILES=(
 )
 SYNC_DIRS=(templates themes oxlint)
 LIVE_AGENTS=(architect cleaner design-builder design github hardener researcher reviewer scout worker)
-# Worktree tools that setup.sh installs into ~/.pi/agent/bin.
-BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane lib/worktree-procs.sh)
+# Tools that setup.sh installs into ~/.pi/agent/bin.
+# wt land calls issue-update through lib/run-bounded, so both ship with it.
+BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update
+  lib/worktree-procs.sh lib/run-bounded lib/issue-update.sh)
+# Local skill directories (not links) that agents name or inject.
+# find-standards (researcher) and pi-session-reader (named by pi-docs-hint.ts) are live links to
+# unlocked folders in the skill store; the repository ships them as local copies.
+VENDORED_SKILLS=(msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader)
+# Live skill links that a fresh machine cannot restore (no lock entry) and that no shipped file needs.
+EXCLUDED_LINKS=(to-prd to-slices resolving-merge-conflicts design-md press-cli folio ponytail-review tidy)
+# Live docs that shipped agents read by path (~/.pi/agent/docs/...). docs/workflow.md stays curated.
+DOC_FILES=(GLOSSARY.md agent-docs-review.md break-review.md crap-pipelines.md data-audit-review.md
+  mutation-pipelines.md plan-review-gaps.md research-review.md security-review.md)
+# Local extension files shipped as copies. env-wrap and ts-gate.ts get their parser from
+# env-wrap/shell-segments.ts instead of the host-policy shell-guard.ts.
+EXTENSION_FILES=(pi-tps.ts skill-gate.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts eko24ive-pi-ask.json lib/env.ts
+  env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts)
 EXCLUDES=(
   '.DS_Store'
   'auth.json'
@@ -90,12 +106,49 @@ done
 for agent in "${LIVE_AGENTS[@]}"; do
   require_path "$SOURCE_DIR/agents/$agent.md"
 done
-for skill in bro msw cmux browser-checks; do
+for skill in "${VENDORED_SKILLS[@]}"; do
   require_path "$SOURCE_DIR/skills/$skill"
 done
 for tool in "${BIN_FILES[@]}"; do
   require_path "$SOURCE_DIR/bin/$tool"
 done
+for doc in "${DOC_FILES[@]}"; do
+  require_path "$SOURCE_DIR/docs/$doc"
+done
+for file in "${EXTENSION_FILES[@]}" env-wrap/core.ts ts-gate.ts shell-guard.ts; do
+  require_path "$SOURCE_DIR/extensions/$file"
+done
+
+# Build the skill link manifest first: an unrestorable live link stops the sync before it changes any file.
+links_manifest="$(mktemp)"
+trap 'rm -f "$links_manifest"' EXIT
+python3 - "$SOURCE_DIR/skills" "$links_manifest" "$SKILL_STORE_DIR/.skill-lock.json" "${EXCLUDED_LINKS[*]}" "${VENDORED_SKILLS[*]}" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+target = Path(sys.argv[2])
+locked = set(json.loads(Path(sys.argv[3]).read_text())["skills"])
+excluded = set(sys.argv[4].split())
+vendored = set(sys.argv[5].split())
+links = {}
+unrestorable = []
+for entry in sorted(source.iterdir(), key=lambda path: path.name):
+    if not entry.is_symlink() or entry.name in excluded or entry.name in vendored:
+        continue
+    if entry.name not in locked:
+        unrestorable.append(f"{entry.name} -> {os.readlink(entry)}")
+        continue
+    links[entry.name] = os.readlink(entry)
+if unrestorable:
+    raise SystemExit(
+        "Live skill links without a skill lock entry (a fresh machine cannot restore them); "
+        "add each to VENDORED_SKILLS or EXCLUDED_LINKS in scripts/sync-from-live.sh: " + ", ".join(unrestorable)
+    )
+target.write_text(json.dumps({"version": 1, "links": links}, indent=2) + "\n")
+PY
 
 echo "Syncing Pi configuration from $SOURCE_DIR"
 
@@ -124,8 +177,14 @@ for agent in "${LIVE_AGENTS[@]}"; do
   cp "$SOURCE_DIR/agents/$agent.md" "$REPO_DIR/agents/$agent.md"
 done
 sync_dir "$SOURCE_DIR/scripts" "$REPO_DIR/agent-scripts"
+# check.sh runs the test suite of the live ~/.pi/agent checkout, which this repository does not ship.
+rm -f "$REPO_DIR/agent-scripts/check.sh"
+for doc in "${DOC_FILES[@]}"; do
+  cp "$SOURCE_DIR/docs/$doc" "$REPO_DIR/docs/$doc"
+done
 
-# The live bin directory also holds host tools (heavy, fd, artifacts-sweep); copy only the shipped ones.
+# The live bin directory also holds host tools (agent-browser, issue-update, artifacts-sweep); copy only the shipped ones.
+rm -rf "$REPO_DIR/bin"
 for tool in "${BIN_FILES[@]}"; do
   mkdir -p "$(dirname "$REPO_DIR/bin/$tool")"
   # Drop the comment line that names a host artifact path.
@@ -134,49 +193,29 @@ for tool in "${BIN_FILES[@]}"; do
 done
 
 skill_stage="$(mktemp -d)"
-trap 'rm -rf "$skill_stage"' EXIT
-for skill in bro msw cmux browser-checks; do
+trap 'rm -rf "$skill_stage" "$links_manifest"' EXIT
+for skill in "${VENDORED_SKILLS[@]}"; do
+  # A trailing slash makes rsync copy the folder behind a live skill link.
   sync_dir "$SOURCE_DIR/skills/$skill" "$skill_stage/$skill"
 done
 cp "$SKILL_STORE_DIR/.skill-lock.json" "$skill_stage/.skill-lock.json"
 copy_metadata="$REPO_DIR/skills/managed-metadata.json"
 require_path "$copy_metadata"
 cp "$copy_metadata" "$skill_stage/managed-metadata.json"
-python3 - "$SOURCE_DIR/skills" "$skill_stage/symlinks.json" <<'PY'
-import json
-import os
-import sys
-from pathlib import Path
-
-source = Path(sys.argv[1])
-target = Path(sys.argv[2])
-links = {
-    entry.name: os.readlink(entry)
-    for entry in sorted(source.iterdir(), key=lambda path: path.name)
-    if entry.is_symlink() and entry.name not in {"to-prd", "to-slices", "resolving-merge-conflicts"}
-}
-target.write_text(json.dumps({"version": 1, "links": links}, indent=2) + "\n")
-PY
+cp "$links_manifest" "$skill_stage/symlinks.json"
 rsync -a --delete "$skill_stage/" "$REPO_DIR/skills/"
 
-require_path "$SOURCE_DIR/extensions/pi-tps.ts"
-require_path "$SOURCE_DIR/extensions/skill-gate.ts"
-require_path "$SOURCE_DIR/extensions/eko24ive-pi-ask.json"
-require_path "$SOURCE_DIR/extensions/env-wrap/index.ts"
-require_path "$SOURCE_DIR/extensions/env-wrap/core.ts"
-require_path "$SOURCE_DIR/extensions/shell-guard.ts"
-mkdir -p "$REPO_DIR/extensions"
-find "$REPO_DIR/extensions" -mindepth 1 -maxdepth 1 \
-  ! -name 'pi-tps.ts' ! -name 'skill-gate.ts' ! -name 'eko24ive-pi-ask.json' ! -name 'env-wrap' -exec rm -rf {} +
-cp "$SOURCE_DIR/extensions/pi-tps.ts" "$REPO_DIR/extensions/pi-tps.ts"
-cp "$SOURCE_DIR/extensions/skill-gate.ts" "$REPO_DIR/extensions/skill-gate.ts"
-cp "$SOURCE_DIR/extensions/eko24ive-pi-ask.json" "$REPO_DIR/extensions/eko24ive-pi-ask.json"
+rm -rf "$REPO_DIR/extensions"
+for file in "${EXTENSION_FILES[@]}"; do
+  mkdir -p "$(dirname "$REPO_DIR/extensions/$file")"
+  cp "$SOURCE_DIR/extensions/$file" "$REPO_DIR/extensions/$file"
+done
 
-# env-wrap imports parseSegments from shell-guard.ts, which is host policy and stays out of this repository.
-# Ship the parser as env-wrap/shell-segments.ts and point core.ts at it.
-mkdir -p "$REPO_DIR/extensions/env-wrap"
-cp "$SOURCE_DIR/extensions/env-wrap/index.ts" "$REPO_DIR/extensions/env-wrap/index.ts"
+# env-wrap and ts-gate import parseSegments from shell-guard.ts, which is host policy and stays out of this repository.
+# Ship the parser as env-wrap/shell-segments.ts and point both importers at it.
 sed 's#"\.\./shell-guard\.ts"#"./shell-segments.ts"#' "$SOURCE_DIR/extensions/env-wrap/core.ts" > "$REPO_DIR/extensions/env-wrap/core.ts"
+sed -e 's#"\./shell-guard\.ts"#"./env-wrap/shell-segments.ts"#' -e 's# (before the owner.s darwin-rebuild switch)##' \
+  "$SOURCE_DIR/extensions/ts-gate.ts" > "$REPO_DIR/extensions/ts-gate.ts"
 python3 - "$SOURCE_DIR/extensions/shell-guard.ts" "$REPO_DIR/extensions/env-wrap/shell-segments.ts" <<'PY'
 import re
 import sys
@@ -192,6 +231,26 @@ header = (
     "// scripts/sync-from-live.sh; do not edit here.\n\n"
 )
 open(sys.argv[2], "w").write(header + text[start:end] + "\n")
+PY
+
+# Shipped tool and extension comments name private projects and owner report paths; state them generally.
+python3 - "$REPO_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+for path in [*(root / "bin").rglob("*"), *(root / "extensions").rglob("*.ts")]:
+    if not path.is_file():
+        continue
+    text = path.read_text()
+    # bin/wt names the repository where it measured a find; the name is private.
+    new = re.sub(r"(a find over the main checkout took \d+ s on )(?!a large repository)[A-Za-z0-9_-]+", r"\1a large repository", text)
+    # A parenthetical that cites an owner report (~/.pi/artifacts/<...>.md) is removed whole.
+    new = re.sub(r"\n// \([^()\n]*~/\.pi/artifacts/[^()\s]+\.md\)(?=[.:])", "", new)
+    new = re.sub(r" \([^()\n]*~/\.pi/artifacts/[^()\s]+\.md\)", "", new)
+    if new != text:
+        path.write_text(new)
 PY
 
 python3 "$SCRIPT_DIR/normalize-config.py"

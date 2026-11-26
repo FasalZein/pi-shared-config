@@ -5,7 +5,10 @@
 # Usage: worktrees-idle [repo-path] [--stop]
 #   idle    = services run and no other process has its cwd or an open file
 #             inside the worktree
-#   in-use  = services run and other processes use the worktree (listed)
+#   in-use  = services run and other processes use the worktree or have a
+#             live connection to a service (listed)
+# The first line is the UTC time of the run, so a log can be matched to
+# failures.
 # --stop runs `devenv processes down` in each idle worktree that has
 # devenv.nix. Services start again on demand with the next devenv command.
 set -u
@@ -14,6 +17,7 @@ set -u
 repo=.; stop=0
 for a in "$@"; do case "$a" in --stop) stop=1;; *) repo=$a;; esac; done
 top=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's|/\.git$||') || { echo "not a git repo: $repo" >&2; exit 2; }
+date -u +%Y-%m-%dT%H:%M:%SZ
 wt_snapshot
 printf "%-8s %-9s %s\n" STATE SERVICES PATH
 git -C "$top" worktree list --porcelain | awk '/^worktree /{print substr($0,10)}' |

@@ -7,30 +7,94 @@
 #
 # Usage:
 #   wt new <branch> [repo]       sweep landed and idle worktrees, then create
-#                                <main-parent>/<repo-name>-wt/<branch, / -> ->
+#                                the worktree (see Worktree path below)
 #                                from the integration branch tip and run
 #                                git config wt.setup there. Last stdout line:
 #                                the worktree path. Refuses when a worktree for
 #                                the same leading issue number exists (prints
-#                                its path).
+#                                its path). Before wt.setup it clones
+#                                dependency folders from the main checkout
+#                                (see Dependency clone below). Then starts a
+#                                devenv prewarm there.
 #   wt land <branch> [repo]      under a per-repo lock: merge the integration
 #                                branch into the slice, run git config
 #                                wt.landCheck in the slice, merge the slice into
 #                                the integration branch with --no-ff, then stop
 #                                the slice's devenv services, remove the
 #                                worktree and delete the branch locally and on
-#                                origin.
+#                                origin. Starts a devenv prewarm in the main
+#                                checkout when the merge changed devenv.nix,
+#                                devenv.lock, devenv.yaml or .envrc.
+#                                Refuses a dirty main checkout unless
+#                                wt.landStash is true (see below).
+#                                Right after the merge, a branch whose name
+#                                starts with an issue number gets an update
+#                                record (issue-update owe, bounded to 5 s); a
+#                                failure prints one line on stderr and does
+#                                not change the land or its exit code.
 #   wt retire <next-branch> [repo]
 #                                after the integration PR merged: start
 #                                <next-branch> from origin/HEAD in the main
 #                                checkout and delete the old integration branch
 #                                locally and on origin.
+#   wt check <path>              exit non-zero unless <path> is a linked
+#                                worktree on an existing branch whose wt.setup
+#                                finished (wt new records it; a repo without
+#                                wt.setup needs no record).
 #   wt --help                    print this usage.
+# Worktree path (wt new), <branch> with / replaced by -:
+#   WT_ROOT set and non-empty: $WT_ROOT/<rel>/<branch>, where <rel> is the
+#     main checkout's path relative to $HOME/Dev (Dev/A/app -> A/app), or its
+#     base name for a main checkout outside $HOME/Dev.
+#   WT_ROOT unset or empty (fallback): <main-parent>/<repo-name>-wt/<branch>.
+#   Existing worktrees stay where they are; wt finds every worktree through
+#   git worktree list, wherever it lives.
 # Repo hooks (optional, git config in the repo):
 #   wt.setup      shell command run in a new worktree; non-zero fails wt new
 #                 and keeps the worktree for inspection
 #   wt.landCheck  shell command run in the slice worktree on the merged tree;
 #                 non-zero stops wt land before the integration branch changes
+#   wt.landStash  true: wt land stashes the main checkout's uncommitted and
+#                 untracked changes under its lock, lands, and restores them
+#                 (with their staged state) right after the merge. A failure
+#                 before the merge restores them too. On a restore conflict
+#                 wt land still finishes the land, then exits non-zero, keeps
+#                 the stash, and prints its ref, commit SHA, message and the
+#                 conflicted files. wt finds its stash by a unique message and
+#                 its commit SHA, never by stash@{n} alone, so other sessions
+#                 may stash meanwhile; it drops only the entry with its SHA.
+#                 When another session's push makes its drop hit that
+#                 session's stash, wt stores it back at stash@{0} (first).
+#                 When that store-back fails, wt prints the commit and the
+#                 git stash store command, keeps its own stash, exits 1.
+#                 A hard kill (SIGKILL) between such a drop and its store-back
+#                 leaves that stash as an unreferenced commit that
+#                 git fsck --lost-found can find.
+#                 Unset or false (default): wt land refuses a dirty main
+#                 checkout.
+# Dependency clone (wt new): before wt.setup, wt clones whole folders from
+# the main checkout with `wt-clonefile SRC DST` (one clonefile(2) call per
+# folder; the worktree must be on the main checkout's APFS volume):
+#   node_modules  when the main checkout's pnpm-lock.yaml (working-tree file)
+#                 is byte-identical to the new worktree's and the main checkout
+#                 has a root node_modules: the root node_modules and the
+#                 node_modules of each folder with a tracked package.json in
+#                 the new worktree (workspace packages), when the main checkout
+#                 has it. Other lockfile types: no clone.
+#   .devenv       when the new worktree's .envrc has `use devenv` and
+#                 devenv.nix and devenv.lock are byte-identical to the main
+#                 checkout's. The clone keeps the eval cache; wt removes its
+#                 .devenv/run link, which points at the main checkout's runtime
+#                 directory until devenv loads.
+# wt.setup then runs as before (the repo's install command repairs links and
+# is a no-op on a clone). A differing file, a missing wt-clonefile or a failed
+# clone is never an error: wt removes every clone it made, prints one
+# `wt: skipped ...` line on stderr and runs wt.setup on the plain worktree.
+# devenv prewarm: in a checkout whose .envrc has `use devenv`, wt starts
+# `devenv direnv-export` (the call `use devenv` makes) in the
+# background, so the first shell there finds a warm eval cache. wt does not
+# wait for it, and its exit code never changes wt's. Log:
+# <git-common-dir>/wt-prewarm/<checkout dir name>.log. Other repos are skipped.
 set -u
 here=$(dirname "$0")
 # shellcheck source=lib/worktree-procs.sh
@@ -39,19 +103,43 @@ here=$(dirname "$0")
 usage() { sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p;}' "$0"; }
 die() { echo "wt: $*" >&2; exit 1; }
 
+bad_args() { usage >&2; exit 2; }
+# The per-worktree setup record lives in the worktree's
+# own git dir, so it never shows in git status and go with git worktree remove.
+# wt_gitdir <path>: that git dir.
+wt_gitdir() { git -C "$1" rev-parse --path-format=absolute --absolute-git-dir 2>/dev/null; }
 case "${1:-}" in
   -h|--help|help) usage; exit 0;;
-  new|land|retire) cmd=$1;;
-  *) usage >&2; exit 2;;
+  new|land|retire) cmd=$1; [ $# -ge 2 ] && [ $# -le 3 ] || bad_args; arg=$2; repo=${3:-.};;
+  check) cmd=$1; [ $# -eq 2 ] || bad_args; repo=$2;;
+  *) bad_args;;
 esac
-[ $# -ge 2 ] && [ $# -le 3 ] || { usage >&2; exit 2; }
-arg=$2; repo=${3:-.}
 
 common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "not a git repo: $repo"
 main=$(git -C "$repo" worktree list --porcelain | awk '/^worktree /{print substr($0,10); exit}')
 integ=$(git -C "$main" worktree list --porcelain | awk '/^branch /{print substr($0,19); exit} /^(detached|bare)?$/{exit}')
 [ -n "$integ" ] || die "the main checkout $main is detached; check out the integration branch first"
+# check names a slice worktree: keep it absolute across the cd, and resolve
+# its git dir here, outside a subshell, so a refusal exits wt.
+case $cmd in check)
+  repo=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || die "not a worktree: $repo"
+  [ "$repo" != "$main" ] || die "$repo is the main checkout, not a slice worktree; create one with wt new"
+  gd=$(wt_gitdir "$repo") || die "no git dir for $repo";;
+esac
 cd "$main" || die "cannot enter $main"
+
+# prewarm <dir>: start the devenv prewarm in <dir>; see the usage text.
+# Note on stderr only, so stdout keeps its contract.
+prewarm() {
+  local dir=$1 log
+  grep -qsE '^[[:space:]]*use devenv' "$dir/.envrc" || return 0
+  command -v devenv >/dev/null 2>&1 || { echo "wt: skipped the devenv prewarm in $dir: devenv is not on PATH" >&2; return 0; }
+  mkdir -p "$common/wt-prewarm" 2>/dev/null || return 0
+  log=$common/wt-prewarm/$(basename "$dir").log
+  # All fds redirected: a caller that reads wt's output must not wait for it.
+  (cd "$dir" && exec env _DEVENV_CALLER=direnv devenv direnv-export) </dev/null >"$log" 2>&1 &
+  echo "wt: prewarming the devenv cache in $dir in the background (log $log)" >&2
+}
 
 dirty() { [ -n "$(git -C "$1" status --porcelain 2>/dev/null)" ]; }
 # worktree_of <branch>: path of the worktree that has <branch> checked out.
@@ -67,8 +155,71 @@ delete_remote() {
   fi
 }
 
+# wt_path <branch>: where wt new puts the worktree; see the usage text.
+# pwd -P: git prints the main checkout's physical path.
+wt_path() {
+  local name=${1//\//-} dev
+  if [ -z "${WT_ROOT:-}" ]; then
+    echo "$(dirname "$main")/$(basename "$main")-wt/$name"; return
+  fi
+  dev=$(cd "$HOME/Dev" 2>/dev/null && pwd -P)
+  if [ -n "$dev" ] && [[ $main == "$dev"/* ]]; then
+    echo "${WT_ROOT%/}/${main#"$dev"/}/$name"
+  else
+    echo "${WT_ROOT%/}/$(basename "$main")/$name"
+  fi
+}
+
+# clone_deps <worktree>: clone dependency folders from the main checkout into
+# a new worktree; see Dependency clone in the usage text. Never fails; notes on
+# stderr only, so stdout keeps its contract. No arrays: /bin/bash is 3.2.
+clone_deps() {
+  local dst=$1 list='' cloned='' rel old n=0 why
+  if [ -f "$main/pnpm-lock.yaml" ]; then
+    why=''
+    if ! cmp -s "$main/pnpm-lock.yaml" "$dst/pnpm-lock.yaml"; then why="pnpm-lock.yaml differs from the main checkout's"
+    elif [ ! -d "$main/node_modules" ]; then why="the main checkout $main has no node_modules"
+    else
+      # The root node_modules, then each workspace package's: a folder with a
+      # tracked package.json in the new worktree. git ls-files reads the index;
+      # a find over the main checkout took 1 s on a large repository. A node_modules
+      # inside another one comes with its parent, so it is not listed.
+      list=$( { echo node_modules; git -C "$dst" ls-files -- '*/package.json' |
+        sed -n 's|/package\.json$|/node_modules|p' | grep -v 'node_modules/'; } |
+        while IFS= read -r rel; do
+          [ -d "$main/$rel" ] && [ ! -e "$dst/$rel" ] && echo "$rel"
+        done)
+    fi
+    [ -z "$why" ] || echo "wt: skipped the node_modules clone: $why; wt.setup installs from scratch" >&2
+  fi
+  if grep -qsE '^[[:space:]]*use devenv' "$dst/.envrc" && [ -d "$main/.devenv" ] && [ ! -e "$dst/.devenv" ]; then
+    if cmp -s "$main/devenv.nix" "$dst/devenv.nix" && cmp -s "$main/devenv.lock" "$dst/devenv.lock"; then
+      list=$list${list:+$'\n'}.devenv
+    else
+      echo "wt: skipped the .devenv clone: devenv.nix or devenv.lock differs from the main checkout's" >&2
+    fi
+  fi
+  [ -n "$list" ] || return 0
+  if ! command -v wt-clonefile >/dev/null 2>&1; then
+    echo "wt: skipped the dependency clone from $main: wt-clonefile is not on PATH; wt.setup installs from scratch" >&2
+    return 0
+  fi
+  while IFS= read -r rel; do
+    if ! wt-clonefile "$main/$rel" "$dst/$rel" </dev/null >&2; then
+      # clonefile(2) leaves no partial folder; another helper might.
+      rm -rf "${dst:?}/$rel"
+      printf '%s' "$cloned" | while IFS= read -r old; do rm -rf "${dst:?}/$old"; done
+      echo "wt: skipped the dependency clone from $main: wt-clonefile failed on $rel; removed the clones, wt.setup installs from scratch" >&2
+      return 0
+    fi
+    cloned=$cloned$rel$'\n'; n=$((n + 1))
+  done <<< "$list"
+  case $list in *.devenv) rm -f "$dst/.devenv/run";; esac
+  echo "wt: cloned $n directories from $main: $(printf '%s' "$cloned" | tr '\n' ' ')" >&2
+}
+
 wt_new() {
-  local br=$1 issue path setup other
+  local br=$1 issue path setup other record rc
   git check-ref-format --branch "$br" >/dev/null 2>&1 || die "invalid branch name: $br"
   # Sweep first; its report goes to stderr so stdout ends with the path.
   { "$here/worktrees-landed" "$main" --remove; "$here/worktrees-idle" "$main" --stop; } >&2
@@ -81,13 +232,20 @@ wt_new() {
       fi
     done < <(git worktree list --porcelain | awk '/^worktree /{w=substr($0,10)} /^branch /{print w"\t"substr($0,19)}' | tail -n +2)
   fi
-  path="$(dirname "$main")/$(basename "$main")-wt/${br//\//-}"
+  path=$(wt_path "$br")
   [ -e "$path" ] && die "path exists: $path"
   git worktree add -q -b "$br" "$path" "$integ" >&2 || die "git worktree add failed"
   setup=$(git config --get wt.setup)
+  # The record wt check reads: "running <pid>", then "ok" or "failed <exit>".
+  # Written before the clone, so wt check reports the worktree as unfinished.
+  record=$(wt_gitdir "$path")/wt-setup
+  [ -z "$setup" ] || echo "running $$" > "$record"
+  clone_deps "$path"
   if [ -n "$setup" ]; then
-    (cd "$path" && bash -c "$setup") </dev/null >&2 || die "wt.setup failed (exit $?); kept $path for inspection"
+    (cd "$path" && bash -c "$setup") </dev/null >&2 || { rc=$?; echo "failed $rc" > "$record"; die "wt.setup failed (exit $rc); kept $path for inspection"; }
+    echo ok > "$record"
   fi
+  prewarm "$path"
   echo "$path"
 }
 
@@ -112,17 +270,163 @@ take_lock() {
   trap release_lock EXIT
 }
 
+# Land stash (wt.landStash). Other sessions share the main checkout's stash
+# list and wt's lock does not cover their git commands, so wt never trusts a
+# stash@{n} ordinal or the refs/stash tip: it knows its stash by a unique
+# message and, once found, by commit SHA.
+#   stash_msg    the message; set before git stash push, so the EXIT trap can
+#                find the stash when a signal lands before stash_sha is known.
+#   stash_sha    the stash commit.
+#   stash_state  none, pushed (the changes may be in the stash), applying,
+#                applied (drop pending), kept or restored.
+#   stash_kept   "<ref> (<sha>, <subject>)" of a kept stash, for the last line.
+#   stash_where  what the last line says about the working tree.
+stash_msg=''
+stash_sha=''
+stash_state=none
+stash_kept=''
+stash_where='not in the working tree'
+# land_exit: the EXIT trap from the stash on. A kept stash makes the exit
+# non-zero, and its identity is the last line the user sees.
+land_exit() {
+  local rc=$?
+  in_exit=1
+  restore_stash
+  release_lock
+  [ -z "$stash_kept" ] || { echo "wt: the main checkout's changes are in $stash_kept, $stash_where" >&2; exit 1; }
+  # A failed store-back of another session's stash (stash_drop printed it).
+  [ -z "$store_failed" ] || [ "$rc" -ne 0 ] || exit 1
+  # A signal held back by stash_drop while this trap ran.
+  [ -z "$held_sig" ] || [ "$rc" -ne 0 ] || exit $((128 + $(sig_num "$held_sig")))
+}
+in_exit=''
+held_sig=''
+store_failed=''
+sig_num() { case $1 in HUP) echo 1;; INT) echo 2;; TERM) echo 15;; esac; }
+# stash_find: the SHA of the stash entry whose subject ends in ": $stash_msg".
+stash_find() {
+  git stash list --format='%H%x09%gs' | awk -F'\t' -v m=": $stash_msg" \
+    'length($2) >= length(m) && substr($2, length($2) - length(m) + 1) == m {print $1; exit}'
+}
+# stash_ref <sha>: the stash@{n} entry that holds <sha> now; empty when none.
+stash_ref() { git stash list --format='%gd %H' | awk -v s="$1" '$2==s{print $1; exit}'; }
+# stash_main <branch>: stash the main checkout's changes; die when it stays dirty.
+stash_main() {
+  # pid, time and RANDOM: unique across sessions and wt runs.
+  stash_msg="wt land $1: main checkout changes (pid $$, $(date +%Y%m%dT%H%M%S), $RANDOM)"
+  trap land_exit EXIT
+  stash_state=pushed
+  git stash push -q --include-untracked -m "$stash_msg" >&2
+  stash_sha=$(stash_find)
+  [ -n "$stash_sha" ] || { stash_state=none; die "git stash in the main checkout $main failed; nothing was stashed"; }
+  dirty "$main" && die "main checkout $main still has changes after git stash"
+  echo "wt: stashed the main checkout's changes in $stash_sha ($stash_msg)" >&2
+}
+# stash_drop: drop the entry that holds stash_sha. git stash drop takes an
+# ordinal, which a push by another session between the lookup and the drop
+# shifts. So wt checks the commit git reports as dropped; another session's
+# commit goes back into the stash list under its subject, and wt tries again.
+# Between such a drop and its store-back the other commit is in no ref, so the
+# section runs in a subshell that ignores TERM, INT and HUP (git inherits
+# that). wt itself records such a signal and acts on it after the section:
+# exit 128+n, or from the EXIT trap, a land_exit exit with that status.
+stash_drop() {
+  local caught='' old
+  old=$(trap -p TERM INT HUP)
+  trap 'caught=TERM' TERM; trap 'caught=INT' INT; trap 'caught=HUP' HUP
+  ( trap '' TERM INT HUP; stash_drop_section ) || store_failed=1
+  trap - TERM INT HUP
+  eval "$old"
+  [ -n "$caught" ] || return 0
+  stash_state=restored
+  echo "wt: got SIG$caught during the stash drop; held it until the drop finished" >&2
+  held_sig=$caught
+  [ -n "$in_exit" ] || exit $((128 + $(sig_num "$caught")))
+}
+stash_drop_section() {
+  local ref out got n=0 subj
+  while [ $n -lt 3 ]; do
+    n=$((n + 1))
+    ref=$(stash_ref "$stash_sha")
+    [ -n "$ref" ] || { echo "wt: no stash entry holds $stash_sha any more; dropped nothing" >&2; return 0; }
+    out=$(git stash drop "$ref" 2>&1) || { echo "wt: git stash drop $ref failed ($out); kept $stash_sha, drop it by hand" >&2; return 0; }
+    got=$(printf '%s\n' "$out" | sed -n 's/^Dropped .* (\([0-9a-f]*\))$/\1/p')
+    [ "$got" = "$stash_sha" ] && return 0
+    if [ -n "$got" ]; then
+      subj=$(git log -1 --format=%s "$got")
+      if git stash store -q -m "$subj" "$got"; then
+        echo "wt: another session changed the stash list during the drop; stored its stash $got back at stash@{0}" >&2
+      else
+        echo "wt: git stash drop $ref dropped $got, another session's stash, and storing it back failed; restore it with:" >&2
+        printf '  git -C %q stash store -m %q %s\n' "$main" "$subj" "$got" >&2
+        return 1
+      fi
+    else
+      echo "wt: unexpected output from git stash drop $ref: $out" >&2; return 0
+    fi
+  done
+  echo "wt: the stash list kept changing; kept $stash_sha, drop it by hand" >&2
+}
+# restore_stash: apply the land stash with its index and drop it. On a failure
+# keep it, print its identity and the files, and set stash_kept. Runs again
+# from the EXIT trap; stash_state makes each step run once.
+restore_stash() {
+  local ref files subj
+  case $stash_state in
+    pushed) ;;
+    applied) stash_drop; stash_state=restored; return 0;;
+    applying) ;;
+    *) return 0;;
+  esac
+  # A signal between the push and the stash_find: find it now.
+  [ -n "$stash_sha" ] || stash_sha=$(stash_find)
+  [ -n "$stash_sha" ] || { stash_state=none; return 0; }
+  ref=$(stash_ref "$stash_sha")
+  subj=$(git log -1 --format=%s "$stash_sha")
+  if [ "$stash_state" = applying ]; then
+    # A signal or exit cut git stash apply short: the working tree may hold part.
+    stash_state=kept; stash_kept="$ref ($stash_sha, $subj)"
+    stash_where='and the working tree may hold all, part or none of them'
+    echo "wt: restoring the main checkout's changes was interrupted; kept them in $stash_kept" >&2
+    return 1
+  fi
+  stash_state=applying
+  if git stash apply -q --index "$stash_sha" >&2; then
+    stash_state=applied
+    echo "wt: restored the main checkout's changes" >&2
+    stash_drop
+    stash_state=restored
+    return 0
+  fi
+  stash_state=kept; stash_kept="$ref ($stash_sha, $subj)"
+  # Files git left unmerged; else the stash's files the land changed (an
+  # untracked file in the way, or a refused --index); else all its files.
+  files=$(git diff --name-only --diff-filter=U)
+  [ -n "$files" ] || files=$(comm -12 <(git stash show --include-untracked --name-only "$stash_sha" | sort) <(git diff --name-only "$tip" HEAD | sort))
+  [ -n "$files" ] || files=$(git stash show --include-untracked --name-only "$stash_sha")
+  {
+    echo "wt: restoring the main checkout's changes conflicts; kept them in $stash_kept. Conflicted files:"
+    printf '%s\n' "$files" | sed 's/^/  /'
+    echo "wt: resolve the files in $main, then drop the stash entry that holds $stash_sha (now $ref)"
+  } >&2
+  return 1
+}
+
 wt_land() {
-  local br=$1 slice tip check svc
+  local br=$1 slice check svc issue owe_timeout=5
   [ "$br" != "$integ" ] || die "$br is the integration branch"
   git show-ref -q --verify "refs/heads/$br" || die "no local branch $br"
   slice=$(worktree_of "$br")
   [ -n "$slice" ] || die "no worktree has $br checked out"
   take_lock "$br"
   dirty "$slice" && die "slice worktree $slice has uncommitted changes"
-  dirty "$main" && die "main checkout $main has uncommitted changes"
   [ "$(git rev-list --count "$integ..$br")" -gt 0 ] || die "$br has no commits beyond $integ"
+  # tip is global: restore_stash reads it from the EXIT trap.
   tip=$(git rev-parse "refs/heads/$integ")
+  if dirty "$main"; then
+    [ "$(git config --bool --get wt.landStash)" = true ] || die "main checkout $main has uncommitted changes"
+    stash_main "$br"
+  fi
   if ! git -C "$slice" merge -q --no-edit "$tip" >&2; then
     git -C "$slice" merge --abort 2>/dev/null
     die "merging $integ into $br conflicts; rebase or resolve the slice, then land again"
@@ -135,6 +439,12 @@ wt_land() {
   [ "$(git rev-parse "refs/heads/$integ")" = "$tip" ] || die "$integ moved during the land; land again"
   git merge -q --no-ff --no-edit "$br" || die "merging $br into $integ failed"
   echo "merged $br into $integ"
+  issue=$(issue_of "$br")
+  [ -z "$issue" ] || "$here/lib/run-bounded" "$owe_timeout" "$here/issue-update" owe "$issue" "$br" "$integ" "$tip" "$(git rev-parse HEAD)" "$check" </dev/null || echo "wt: no update record for #$issue (issue-update owe exit $?)" >&2
+  # Restore now, so the main checkout is whole again before the cleanup; a
+  # kept stash makes the EXIT trap exit non-zero after the cleanup.
+  restore_stash
+  [ -n "$(git diff --name-only "$tip" HEAD -- devenv.nix devenv.lock devenv.yaml .envrc)" ] && prewarm "$main"
   wt_snapshot
   svc=$(wt_classify "$slice" | awk -F'\t' '$1=="services"{print $2}')
   if [ "${svc:-0}" -gt 0 ]; then
@@ -176,7 +486,26 @@ wt_retire() {
   echo "deleted branch $integ"
 }
 
+wt_check() {
+  local record ref state pid
+  ref=$(git -C "$repo" symbolic-ref -q HEAD) || die "$repo is detached; it needs its slice branch"
+  git -C "$repo" show-ref -q --verify "$ref" || die "$repo is on ${ref#refs/heads/}, which does not exist"
+  record=$gd/wt-setup
+  if [ -f "$record" ]; then
+    read -r state pid < "$record"
+    case $state in
+      ok) ;;
+      running) die "wt.setup has not finished in $repo (started by wt pid $pid); wait, or recreate the worktree";;
+      *) die "wt.setup failed in $repo (exit ${pid:-?}); fix it or recreate the worktree";;
+    esac
+  elif [ -n "$(git config --get wt.setup)" ]; then
+    die "$repo has no wt.setup record; create worktrees with wt new"
+  fi
+  echo "ok: $repo on ${ref#refs/heads/}"
+}
+
 case $cmd in
+  check) wt_check;;
   new) wt_new "$arg";;
   land) wt_land "$arg";;
   retire) wt_retire "$arg";;

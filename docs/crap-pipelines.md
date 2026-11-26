@@ -1,7 +1,6 @@
 # CRAP measurement pipelines
 
-Reference for the `cleaner` agent's measure step. Use the **first pipeline that works**, and the
-same one for the whole run.
+Reference for the `cleaner` agent's measure step when the repository has no CRAP script, and for the setup ticket that adds one (spec D14). A repository's CRAP script runs one of these pipelines over named files and prints every function above the gate with its complexity, coverage, and score. Use the **first pipeline that works**, and the same one for the whole run.
 
 CRAP = comp² × (1 − cov/100)³ + comp, where comp is the function's cyclomatic complexity and cov is
 its test coverage in %. At full coverage CRAP equals comp.
@@ -18,7 +17,7 @@ its test coverage in %. At full coverage CRAP equals comp.
      inside the function's line range.
    - **A function hit count alone is not coverage.** It says the function ran, not which of its
      paths ran, and the CRAP formula needs the latter.
-   Then compute the formula yourself.
+   Then compute the formula with a script, and keep its exact commands for the report.
 
 If none of the three can produce per-function coverage in this session, stop and report BLOCKED,
 naming the tools you tried.

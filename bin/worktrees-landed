@@ -2,9 +2,16 @@
 # worktrees-landed: list the linked worktrees of a git repository and say
 # which are safe to remove. Read-only unless --remove is given.
 # Usage: worktrees-landed [repo-path] [--remove]
-#   landed   = clean, and HEAD is in origin/HEAD, in the branch the main
-#              checkout has checked out (first entry of `git worktree list`;
-#              skipped when it is detached), or its PR is merged
+#   landed   = clean, and HEAD is in origin/HEAD, in origin's copy of the
+#              branch the main checkout has checked out (the integration
+#              branch: first entry of `git worktree list`; skipped when it is
+#              detached), or in the recorded head commit of a merged PR for
+#              its branch (a branch name reused after its PR merged, with new
+#              commits, is not landed). Only remote facts count: nothing a
+#              local checkout does can undo them.
+#   unpushed = clean, HEAD is in the main checkout's local branch, but not
+#              pushed to origin: kept until that is pushed (wt land removes
+#              its own slice)
 #   fresh    = clean, and no commit was made in it yet: the branch reflog has
 #              only its creation entry (detached: the worktree's HEAD reflog
 #              has no commit, merge, cherry-pick or rebase entry). Never
@@ -15,23 +22,42 @@
 #   busy     = a running process has its cwd or files open inside it (never
 #              removed). Per-worktree devenv services (files under .devenv/)
 #              do not count; a note line reports them.
+#   removing = a sweep that still runs renamed it (.<name>.removing.<pid>)
+#   stranded = a renamed worktree whose sweep is gone and that cannot move
+#              back (read-only run, or its path exists again); a note says why
+#   recovered= a renamed worktree whose sweep is gone, moved back to its path
 # --remove removes "landed" worktrees only, with plain `git worktree remove`,
 # then deletes the local branch with `git branch -d` (git keeps a branch that
 # is not merged into its upstream or the main checkout's HEAD and says so). It
-# never deletes remote branches; it prints the ones left on origin. When devenv services run in a landed worktree that
-# has devenv.nix, it runs `devenv processes down` there first; if services
-# still run after that, it keeps the worktree for the next sweep.
+# never deletes remote branches; it prints the ones left on origin.
+# Before the removal it checks every condition again on fresh data at the path
+# (a process snapshot: no other process; then still landed), so an in-use
+# worktree is not touched. Then it closes the window between that check and
+# the removal (#52): it renames the worktree with `git worktree move` to a
+# private name (an atomic rename: no new process can enter it by its path) and
+# checks it again there. Then it removes it, or moves it back with a "kept:"
+# line. A failed lsof counts as "in use". It never stops devenv services: a
+# landed worktree whose services run is kept ("kept: devenv services run");
+# worktrees-idle --stop stops idle services at the path (devenv finds its
+# process manager by that path, not at the private name), and a later sweep
+# removes it. When the sweep is stopped
+# (INT, TERM, HUP, exit) it moves the worktree back; after a SIGKILL the next
+# --remove run moves it back (row "recovered").
 set -u
 # shellcheck source=lib/worktree-procs.sh
 . "$(dirname "$0")/lib/worktree-procs.sh"
 repo=.; remove=0
 for a in "$@"; do case "$a" in --remove) remove=1;; *) repo=$a;; esac; done
-top=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's|/\.git$||') || { echo "not a git repo: $repo" >&2; exit 2; }
+# Two steps: in a pipe, sed's status would hide the rev-parse failure, and an
+# empty $top makes `git -C ""` use the current directory's repo.
+top=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "not a git repo: $repo" >&2; exit 2; }
+top=${top%/.git}
 git -C "$top" fetch -q --prune origin 2>/dev/null
 def=$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
 git -C "$top" worktree prune
 # Branch of the main checkout; empty when it is detached or bare.
-mainbr=$(git -C "$top" worktree list --porcelain | awk '/^branch /{print substr($0,19); exit} /^(detached|bare)?$/{exit}')
+main_branch() { git -C "$top" worktree list --porcelain | awk '/^branch /{print substr($0,19); exit} /^(detached|bare)?$/{exit}'; }
+mainbr=$(main_branch)
 wt_snapshot
 contained() { git -C "$wt" merge-base --is-ancestor HEAD "$1" 2>/dev/null; }
 # fresh: no work was committed in this worktree yet (see header).
@@ -42,37 +68,109 @@ fresh() {
     ! git -C "$top" reflog show --format=%gs "refs/heads/$br" 2>/dev/null | grep -qv '^branch: Created from '
   fi
 }
+# pr_landed: HEAD is in the head commit of a merged PR for this branch. The
+# branch's current remote tip is no proof: the name can be reused after a merge.
+pr_landed() {
+  [ "$br" != "(detached)" ] && command -v gh >/dev/null || return 1
+  local oid
+  for oid in $(cd "$top" && gh pr list --state merged --head "$br" --json headRefOid --jq '.[].headRefOid' 2>/dev/null); do
+    contained "$oid" && return 0
+  done
+  return 1
+}
+# git_state: the state from git alone (every state but busy). The first pass
+# and the last check before removal both use it: one removal policy.
+git_state() {
+  if [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then echo dirty
+  elif fresh; then echo fresh
+  elif contained "$def" || { [ -n "$mainbr" ] && contained "refs/remotes/origin/$mainbr"; } || pr_landed; then echo landed
+  elif [ -n "$mainbr" ] && contained "refs/heads/$mainbr"; then echo unpushed
+  elif [ -n "$(git -C "$top" for-each-ref --contains "$(git -C "$wt" rev-parse HEAD)" refs/remotes --format=x | head -1)" ]; then echo pushed
+  else echo local; fi
+}
+# final_check: on fresh data at $wt, a process snapshot (another process
+# keeps it), then both branch names and git_state (only landed goes on). Sets
+# keep (empty: still removable). Running devenv services keep it too: the
+# sweep does not stop them (see the header).
+final_check() {
+  local procs user svc_now
+  keep=''
+  wt_snapshot
+  procs=$(wt_classify "$wt")
+  user=$(printf '%s\n' "$procs" | awk -F'\t' '$1=="other"{print $2" "$3; exit}')
+  svc_now=$(printf '%s\n' "$procs" | awk -F'\t' '$1=="services"{print $2}')
+  if [ -n "$user" ]; then keep="in use by $user"; return; fi
+  if [ "${svc_now:-0}" -gt 0 ]; then keep="devenv services run ($svc_now processes); worktrees-idle --stop stops them when idle, then a sweep removes it"; return; fi
+  br=$(git -C "$wt" symbolic-ref -q --short HEAD) || br="(detached)"
+  mainbr=$(main_branch)
+  st=$(git_state)
+  [ "$st" = landed ] || keep="now $st"
+}
+# The worktree this run has renamed: q (private name) and orig (its path).
+q=''; orig=''
+# move_back: move $q back to $orig; on failure print why. git worktree move
+# moves INTO an existing directory, so a path that exists again is refused.
+move_back() {
+  if [ -e "$orig" ]; then echo "$orig exists again"; return 1; fi
+  git -C "$top" worktree move "$q" "$orig" </dev/null || { echo "git worktree move back to $orig failed"; return 1; }
+}
+on_exit() {
+  [ -n "$q" ] && [ -d "$q" ] || return 0
+  local why
+  if why=$(move_back); then echo "worktrees-landed: stopped; moved $q back to $orig" >&2
+  else echo "worktrees-landed: stopped; $q stays there: $why" >&2; fi
+}
+trap on_exit EXIT
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 printf "%-8s %-40s %s\n" STATE BRANCH PATH
-git -C "$top" worktree list --porcelain | awk '/^worktree /{w=substr($0,10)} /^branch /{print w"\t"substr($0,19)} /^detached/{print w"\t(detached)"}' | tail -n +2 |
+# The loop runs in this shell (not in a pipeline), so on_exit sees q.
 while IFS=$'\t' read -r wt br; do
+  case ${wt##*/} in .*.removing.*)
+    # A private name: a sweep renamed it. Its pid is in the name.
+    n=${wt##*/}; n=${n#.}; pid=${n##*.removing.}; o="${wt%/*}/${n%.removing.*}"
+    case $pid in ''|*[!0-9]*) why="no pid in the name";; *) why='';; esac
+    if [ -z "$why" ] && ps -p "$pid" >/dev/null 2>&1; then printf "%-8s %-40s %s\n" removing "$br" "$wt"; continue; fi
+    [ -n "$why" ] || why="sweep $pid is gone"
+    if [ $remove -eq 0 ]; then why="$why; a run with --remove moves it back to $o"
+    elif [ -e "$o" ]; then why="$why and $o exists again; move it by hand"
+    elif git -C "$top" worktree move "$wt" "$o" </dev/null; then
+      printf "%-8s %-40s %s\n" recovered "$br" "$o"; echo "         note: moved back from $wt ($why)"; continue
+    else why="$why; git worktree move back to $o failed"; fi
+    printf "%-8s %-40s %s\n" stranded "$br" "$wt"; echo "         note: $why"; continue;;
+  esac
   procs=$(wt_classify "$wt")
   svc=$(printf '%s\n' "$procs" | awk -F'\t' '$1=="services"{print $2}')
   if printf '%s\n' "$procs" | grep -q '^other'; then st=busy
-  elif [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]; then st=dirty
-  elif fresh; then st=fresh
-  elif contained "$def" || { [ -n "$mainbr" ] && contained "refs/heads/$mainbr"; }; then st=landed
-  elif [ "$br" != "(detached)" ] && command -v gh >/dev/null && \
-       [ "$(cd "$top" && gh pr list --state merged --head "$br" --json number --jq length 2>/dev/null)" = "1" ] && \
-       [ "$(git -C "$wt" rev-parse HEAD)" = "$(git -C "$top" rev-parse "origin/$br" 2>/dev/null || git -C "$top" rev-parse "$br")" ]; then st=landed
-  elif [ -n "$(git -C "$top" for-each-ref --contains "$(git -C "$wt" rev-parse HEAD)" refs/remotes --format=x | head -1)" ]; then st=pushed
-  else st=local; fi
+  else st=$(git_state); fi
   printf "%-8s %-40s %s\n" "$st" "$br" "$wt"
   [ "${svc:-0}" -gt 0 ] && echo "         note: devenv services run here ($svc processes hold files under .devenv)"
   if [ $remove -eq 1 ] && [ "$st" = landed ]; then
-    if [ "${svc:-0}" -gt 0 ]; then
-      if [ ! -f "$wt/devenv.nix" ]; then echo "         kept: processes hold files under .devenv and devenv.nix is missing"; continue; fi
-      (cd "$wt" && devenv processes down) </dev/null || { echo "         kept: devenv processes down failed"; continue; }
-      wt_snapshot
-      if [ "$(wt_classify "$wt" | awk -F'\t' '$1=="services"{print $2}')" != 0 ]; then
-        echo "         kept: devenv services still run after devenv processes down; the next sweep removes it"; continue
-      fi
-      echo "         stopped devenv services in $wt"
+    # Check at the path on fresh data, so an in-use, changed or serviced
+    # worktree is kept before it is renamed.
+    final_check
+    if [ -n "$keep" ]; then echo "         kept: $keep"; continue; fi
+    # Close the window (#52): after the rename, a process reaches the
+    # worktree only if it was inside already, and the snapshot in
+    # final_check sees it. Landed counts only remote facts, which no local
+    # step undoes. So once final_check passes here, nothing can make the
+    # worktree dirty, busy, fresh, pushed or local before the removal.
+    orig=$wt; q="${wt%/*}/.${wt##*/}.removing.$$"
+    if ! git -C "$top" worktree move "$orig" "$q" </dev/null; then q=''; echo "         kept: git worktree move to ${orig%/*}/.${orig##*/}.removing.$$ failed"; continue; fi
+    wt=$q
+    final_check
+    if [ -z "$keep" ] && ! git -C "$top" worktree remove "$wt" </dev/null; then keep="git worktree remove failed"; fi
+    if [ -n "$keep" ]; then
+      # wt land finds a renamed worktree by its branch and can remove it.
+      if [ ! -d "$q" ]; then echo "         gone: $q was removed meanwhile by another tool (the check read: $keep)"
+      elif why=$(move_back); then echo "         kept: $keep"
+      else echo "         stranded: $keep; it stays at $q: $why"; fi
+      q=''; continue
     fi
-    git -C "$top" worktree remove "$wt" </dev/null || continue
-    echo "         removed $wt"
+    q=''
+    echo "         removed $orig"
     [ "$br" = "(detached)" ] && continue
     if git -C "$top" branch -q -d "$br" </dev/null 2>/dev/null; then echo "         deleted branch $br"
     else echo "         kept branch $br: git branch -d refused (not merged into its upstream or HEAD)"; fi
     if git -C "$top" show-ref -q --verify "refs/remotes/origin/$br"; then echo "         remote branch origin/$br remains"; fi
   fi
-done
+done < <(git -C "$top" worktree list --porcelain | awk '/^worktree /{w=substr($0,10)} /^branch /{print w"\t"substr($0,19)} /^detached/{print w"\t(detached)"}' | tail -n +2)

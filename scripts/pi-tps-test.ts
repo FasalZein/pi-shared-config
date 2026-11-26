@@ -1,78 +1,127 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, test } from "node:test";
-import piTps from "../extensions/pi-tps.ts";
+import test from "node:test";
+import register, { averageTokenRate } from "../extensions/pi-tps.ts";
 
-type Handler = (event: any) => void;
-type WidgetMessage = { type: string; widget?: { content: { text: string } } };
+const WIDGET_CHANNEL = "pi-fancy-footer:widget";
+const READY_CHANNEL = "pi-fancy-footer:ready";
 
-const realNow = Date.now;
-let now = 0;
+type WidgetMessage = {
+  type: "upsert" | "remove";
+  widget?: { content: { text: string } };
+  id?: string;
+};
 
-function install() {
-	const handlers = new Map<string, Handler>();
-	const widgetTexts: string[] = [];
-	piTps({
-		on(eventName: string, handler: Handler) {
-			handlers.set(eventName, handler);
-		},
-		events: {
-			on: () => () => {},
-			emit(_channel: string, message: WidgetMessage) {
-				if (message.type === "upsert" && message.widget) widgetTexts.push(message.widget.content.text);
-			},
-		},
-	} as never);
-	const fire = (eventName: string, event: object = {}) => handlers.get(eventName)?.(event);
-	const shown = () => widgetTexts.at(-1);
-	// One model response that streams outputTokens over durationMs.
-	const turn = (outputTokens: number, durationMs: number) => {
-		fire("turn_start", { timestamp: now });
-		now += durationMs;
-		fire("turn_end", { message: { role: "assistant", usage: { output: outputTokens } } });
-	};
-	return { fire, shown, turn };
+function createHarness() {
+  const bus = new Map<string, Array<(payload: never) => void>>();
+  const events = new Map<string, Array<(payload: never) => void>>();
+  const published: WidgetMessage[] = [];
+
+  const pi = {
+    events: {
+      on<T>(channel: string, handler: (payload: T) => void) {
+        const listener = handler as (payload: never) => void;
+        bus.set(channel, [...(bus.get(channel) ?? []), listener]);
+        return () => bus.set(channel, (bus.get(channel) ?? []).filter((item) => item !== listener));
+      },
+      emit(channel: string, payload: never) {
+        if (channel === WIDGET_CHANNEL) published.push(payload);
+        for (const handler of bus.get(channel) ?? []) handler(payload);
+      },
+    },
+    on<T>(event: string, handler: (payload: T) => void) {
+      events.set(event, [...(events.get(event) ?? []), handler as (payload: never) => void]);
+    },
+  };
+
+  register(pi as never);
+
+  return {
+    published,
+    emit(event: string, payload: unknown = {}) {
+      for (const handler of events.get(event) ?? []) handler(payload as never);
+    },
+    ready() {
+      for (const handler of bus.get(READY_CHANNEL) ?? []) handler({ protocol: 1 } as never);
+    },
+    lastText() {
+      for (let index = published.length - 1; index >= 0; index--) {
+        const message = published[index];
+        if (message.type === "remove") return undefined;
+        if (message.type === "upsert") return message.widget?.content.text;
+      }
+      return undefined;
+    },
+  };
 }
 
-const modelA = { provider: "anthropic", id: "model-a" };
-const modelB = { provider: "openai", id: "model-b" };
+async function withFrozenNow(run: (advance: (ms: number) => void) => void) {
+  const originalNow = Date.now;
+  let now = 1_000;
+  Date.now = () => now;
+  try {
+    run((ms) => {
+      now += ms;
+    });
+  } finally {
+    Date.now = originalNow;
+  }
+}
 
-describe("pi-tps model switch", () => {
-	beforeEach(() => {
-		now = 1_000_000;
-		Date.now = () => now;
-	});
-	afterEach(() => {
-		Date.now = realNow;
-	});
+test("averageTokenRate calculates output tokens per second", () => {
+  assert.equal(averageTokenRate(100, 2_000), 50);
+  assert.equal(averageTokenRate(0, 2_000), undefined);
+  assert.equal(averageTokenRate(100, 0), undefined);
+});
 
-	test("a model switch clears the old rate and averages only the new model", () => {
-		const tps = install();
-		tps.fire("model_select", { model: modelA, previousModel: undefined, source: "restore" });
-		tps.turn(100, 1_000); // 100 tok/s on model A
-		assert.equal(tps.shown(), "100.0 tok/s");
+test("the footer starts without a measured rate", () => {
+  assert.equal(createHarness().lastText(), "-- tok/s");
+});
 
-		tps.fire("model_select", { model: modelB, previousModel: modelA, source: "set" });
-		assert.equal(tps.shown(), "-- tok/s");
+test("a completed turn publishes its measured token rate", () => {
+  withFrozenNow((advance) => {
+    const harness = createHarness();
+    harness.emit("turn_start", { timestamp: Date.now() });
+    advance(2_000);
+    harness.emit("turn_end", {
+      message: { role: "assistant", usage: { output: 100 } },
+    });
+    assert.equal(harness.lastText(), "50.0 tok/s");
+  });
+});
 
-		tps.turn(20, 1_000); // 20 tok/s on model B; a mixed average would show 60.0
-		assert.equal(tps.shown(), "20.0 tok/s");
-	});
+test("tool execution time is excluded", () => {
+  withFrozenNow((advance) => {
+    const harness = createHarness();
+    harness.emit("turn_start", { timestamp: Date.now() });
+    advance(1_000);
+    harness.emit("tool_call");
+    advance(9_000);
+    harness.emit("turn_end", {
+      message: { role: "assistant", usage: { output: 100 } },
+    });
+    assert.equal(harness.lastText(), "100.0 tok/s");
+  });
+});
 
-	test("selecting the same model again keeps the session average", () => {
-		const tps = install();
-		tps.fire("model_select", { model: modelA, previousModel: undefined, source: "restore" });
-		tps.turn(100, 1_000);
-		tps.fire("model_select", { model: { ...modelA }, previousModel: modelA, source: "set" });
-		assert.equal(tps.shown(), "100.0 tok/s");
-	});
+test("the session rate is weighted by elapsed time", () => {
+  withFrozenNow((advance) => {
+    const harness = createHarness();
+    harness.emit("turn_start", { timestamp: Date.now() });
+    advance(1_000);
+    harness.emit("turn_end", { message: { role: "assistant", usage: { output: 100 } } });
+    harness.emit("turn_start", { timestamp: Date.now() });
+    advance(3_000);
+    harness.emit("turn_end", { message: { role: "assistant", usage: { output: 100 } } });
+    assert.equal(harness.lastText(), "50.0 tok/s");
+  });
+});
 
-	test("a turn in flight during a model switch does not count for the new model", () => {
-		const tps = install();
-		tps.fire("model_select", { model: modelA, previousModel: undefined, source: "restore" });
-		tps.fire("turn_start", { timestamp: now });
-		now += 1_000;
-		tps.fire("model_select", { model: modelB, previousModel: modelA, source: "cycle" });
-		tps.fire("turn_end", { message: { role: "assistant", usage: { output: 100 } } });
-		assert.equal(tps.shown(), "-- tok/s");
-	});
+test("footer ready republishes and shutdown removes the widget", () => {
+  const harness = createHarness();
+  const before = harness.published.length;
+  harness.ready();
+  assert.ok(harness.published.length > before);
+  harness.emit("session_shutdown");
+  assert.equal(harness.lastText(), undefined);
+  assert.equal(harness.published.at(-1)?.id, "pi-tps.token-rate");
 });

@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_PI_PACKAGES="${INSTALL_PI_PACKAGES:-true}"
 INSTALL_CONFIG_DEPENDENCIES="${INSTALL_CONFIG_DEPENDENCIES:-true}"
 RESTORE_MANAGED_SKILLS="${RESTORE_MANAGED_SKILLS:-true}"
+# The skills CLI version whose project lock format scripts/skill-lock-to-local.py writes.
+SKILLS_CLI="skills@1.9.0"
 
 copy_file() {
   local src="$1"
@@ -38,9 +40,9 @@ restore_managed_skills() {
     had_lock=true
   fi
 
-  cp "$SCRIPT_DIR/skills/.skill-lock.json" "$home_lock"
+  python3 "$SCRIPT_DIR/scripts/skill-lock-to-local.py" "$SCRIPT_DIR/skills/.skill-lock.json" "$home_lock"
   set +e
-  (cd "$HOME" && npx --yes skills experimental_install)
+  (cd "$HOME" && npx --yes "$SKILLS_CLI" experimental_install)
   result=$?
   set -e
 
@@ -87,9 +89,11 @@ for directory in agents docs templates themes oxlint; do
   copy_dir_contents "$SCRIPT_DIR/$directory" "$PI_AGENT_DIR/$directory"
 done
 copy_dir_contents "$SCRIPT_DIR/agent-scripts" "$PI_AGENT_DIR/scripts"
-# Worktree tools. The copy is additive, so other tools in this directory stay.
+# Worktree and job tools. The copy is additive, so other tools in this directory stay.
 copy_dir_contents "$SCRIPT_DIR/bin" "$PI_AGENT_DIR/bin"
-chmod +x "$PI_AGENT_DIR/bin/wt" "$PI_AGENT_DIR/bin/worktrees-landed" "$PI_AGENT_DIR/bin/worktrees-idle" "$PI_AGENT_DIR/bin/ralph-lane"
+for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/run-bounded; do
+  chmod +x "$PI_AGENT_DIR/bin/$tool"
+done
 # The agent copy is additive, so remove retired roles that an older restore installed.
 rm -f "$PI_AGENT_DIR/agents/forge.md"
 
@@ -123,7 +127,12 @@ fi
 echo "==> Applying local skill adaptations to the shared skill store"
 python3 "$SCRIPT_DIR/scripts/skill-adaptations.py" apply --store "$HOME/.agents/skills"
 copy_file "$SCRIPT_DIR/skills/.skill-lock.json" "$HOME/.agents/.skill-lock.json"
-for skill in bro msw cmux browser-checks; do
+for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+  # An older restore linked some of these names into the shared skill store; copying through
+  # that link would write into the store's lock-managed copy, so remove the link first.
+  if [[ -L "$PI_AGENT_DIR/skills/$skill" ]]; then
+    rm "$PI_AGENT_DIR/skills/$skill"
+  fi
   copy_dir_contents "$SCRIPT_DIR/skills/$skill" "$PI_AGENT_DIR/skills/$skill"
 done
 python3 - "$SCRIPT_DIR/skills/symlinks.json" "$PI_AGENT_DIR/skills" <<'PY'
@@ -148,7 +157,9 @@ PY
 
 if [[ "$INSTALL_PI_PACKAGES" == "true" ]] && command -v pi >/dev/null 2>&1; then
   echo "==> Reconciling Pi packages from settings.json"
-  pi update --extensions 2>/dev/null || echo "    Pi will retry package installation on its next start"
+  # pi reads its agent folder from PI_CODING_AGENT_DIR; set it, so a value inherited from a running
+  # Pi session cannot send the update to another agent folder.
+  PI_CODING_AGENT_DIR="$PI_AGENT_DIR" pi update --extensions || echo "    Pi will retry package installation on its next start"
 else
   echo "==> Skipping Pi package reconciliation"
 fi

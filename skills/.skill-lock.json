@@ -42,9 +42,9 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skill.git",
       "skillPath": "skills/emil-design-eng/SKILL.md",
-      "skillFolderHash": "db7a20dc1d8ad26a0307dcb45ebc79fc372f5c69",
+      "skillFolderHash": "e79b9cc03e06efe8d40349bc39df0ed4a9d5deff",
       "installedAt": "2026-05-17T02:56:51.050Z",
-      "updatedAt": "2026-10-09T12:59:31.135Z"
+      "updatedAt": "2026-11-03T03:59:24.563Z"
     },
     "tinyfish": {
       "source": "edxeth/superlight-tinyfish-skill",
@@ -77,18 +77,18 @@
       "source": "FasalZein/design-skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/FasalZein/design-skills.git",
-      "skillFolderHash": "9bd4e83b1c8a1267f8b86625c5d8096aaca6d6351c85ae9a172c9d383602ffa6",
+      "skillFolderHash": "d50c9d733f12b36076081df664df90fd1b26fe7fcc5c38abda61c2c4dc30a61a",
       "installedAt": "2026-05-17T03:06:59.285Z",
-      "updatedAt": "2026-10-23T08:58:13.510Z",
+      "updatedAt": "2026-11-06T08:45:43.450Z",
       "skillPath": "design-craft/SKILL.md"
     },
     "design-qa": {
       "source": "FasalZein/design-skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/FasalZein/design-skills.git",
-      "skillFolderHash": "48019e2d4dc1e62a6ded29422e2ce39bfa2d74bd050212e1c733ed78f868bf2b",
+      "skillFolderHash": "1fb6f2f477e89fe55d08e2c177eba045d050dc25c9d47ff461a556100b9254c9",
       "installedAt": "2026-05-17T03:07:21.635Z",
-      "updatedAt": "2026-10-22T22:15:00.185Z",
+      "updatedAt": "2026-11-06T08:20:21.411Z",
       "skillPath": "design-qa/SKILL.md"
     },
     "make-interfaces-feel-better": {
@@ -113,10 +113,10 @@
       "source": "FasalZein/design-skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/FasalZein/design-skills.git",
-      "skillPath": "laws-of-ux/SKILL.md",
-      "skillFolderHash": "2e2f6f861995591cd6546097d5ae44123f090a79",
+      "skillFolderHash": "38d47cdaa024f967583e724250273687108c3b8c157b3ab278cbc2532ac48f28",
       "installedAt": "2026-05-17T03:22:47.145Z",
-      "updatedAt": "2026-09-24T07:04:21.294Z"
+      "updatedAt": "2026-11-03T06:17:47.163Z",
+      "skillPath": "laws-of-ux/SKILL.md"
     },
     "react-doctor": {
       "source": "millionco/react-doctor",
@@ -141,10 +141,11 @@
       "source": "cursor/plugins",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cursor/plugins.git",
+      "commit": "792440e8a560a4a3f63748cdee70491ecd412982",
       "skillPath": "cursor-team-kit/skills/thermo-nuclear-code-quality-review/SKILL.md",
       "skillFolderHash": "d9c8935dd560b3b6f5941247d04a1843f8c7cc35",
       "installedAt": "2026-05-23T21:33:44.287Z",
-      "updatedAt": "2026-06-17T20:05:00.450Z"
+      "updatedAt": "2026-11-21T18:59:37.329Z"
     },
     "teach": {
       "source": "mattpocock/skills",
@@ -189,9 +190,9 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/FasalZein/wiki.git",
       "skillPath": "skills/wiki/SKILL.md",
-      "skillFolderHash": "aa12cc5dfd7c93339b332d271539bec803a9fce4",
+      "skillFolderHash": "e39ae34b3e3fa71c9c143c90ec2e18f77936635a",
       "installedAt": "2026-06-10T06:59:25.616Z",
-      "updatedAt": "2026-08-05T07:57:27.158Z"
+      "updatedAt": "2026-11-10T08:40:23.828Z"
     },
     "handoff": {
       "source": "mattpocock/skills",
@@ -322,7 +323,8 @@
       "skillFolderHash": "136b9651747cfccbfbb7c50a6b0dfb757e7547d2",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-07-08T15:41:15.321Z",
-      "updatedAt": "2026-10-05T06:38:58.900Z"
+      "updatedAt": "2026-10-05T06:38:58.900Z",
+      "commit": "5c89081d4bbeb3d039a42093653f90bb698d780e"
     },
     "wayfinder": {
       "source": "mattpocock/skills",
@@ -338,27 +340,27 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-colors/SKILL.md",
-      "skillFolderHash": "1f96b150ca7f25fd63ba6079a2ceaf75849186f5",
+      "skillFolderHash": "5851236fb32cabcb93e2a6aa424305fe38a1894b",
       "installedAt": "2026-07-14T13:25:52.623Z",
-      "updatedAt": "2026-10-09T12:59:52.095Z"
+      "updatedAt": "2026-10-24T09:35:05.435Z"
     },
     "better-typography": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-typography/SKILL.md",
-      "skillFolderHash": "25751e782efef061becc8922bb31e378d57fc7b8",
+      "skillFolderHash": "aead1cd1526b13690c48513115030728cfbd4c2f",
       "installedAt": "2026-07-14T13:25:52.624Z",
-      "updatedAt": "2026-10-09T12:59:52.096Z"
+      "updatedAt": "2026-10-24T09:35:08.611Z"
     },
     "better-ui": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-ui/SKILL.md",
-      "skillFolderHash": "b938dbf6c6a50895f092211012546a31fc5e887e",
+      "skillFolderHash": "6067ef3ae11c7f467cf32016741dd2591a6325f5",
       "installedAt": "2026-07-14T13:25:52.625Z",
-      "updatedAt": "2026-10-09T12:59:52.097Z"
+      "updatedAt": "2026-10-24T09:35:11.874Z"
     },
     "animation-vocabulary": {
       "source": "emilkowalski/skill",
@@ -374,18 +376,18 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skill.git",
       "skillPath": "skills/improve-animations/SKILL.md",
-      "skillFolderHash": "cf1f7aabac34c08f2cf833f039fa99af2f415183",
+      "skillFolderHash": "d3ce6f348009d830b89e7a830cc958245aea2ad6",
       "installedAt": "2026-07-14T13:27:42.972Z",
-      "updatedAt": "2026-10-09T12:59:31.136Z"
+      "updatedAt": "2026-11-03T03:59:24.634Z"
     },
     "review-animations": {
       "source": "emilkowalski/skill",
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skill.git",
       "skillPath": "skills/review-animations/SKILL.md",
-      "skillFolderHash": "0e0d3cb3e07ca307fe946ccaf57f6c82eb75124a",
+      "skillFolderHash": "bede4e1924423cea207f67ffe7a742b8d6ad753e",
       "installedAt": "2026-07-14T13:27:42.973Z",
-      "updatedAt": "2026-10-09T12:59:31.138Z"
+      "updatedAt": "2026-11-03T03:59:24.690Z"
     },
     "imagegen": {
       "source": "edxeth/imagegen",
@@ -401,9 +403,9 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/mastra-ai/skills.git",
       "skillPath": "skills/mastra/SKILL.md",
-      "skillFolderHash": "54eb3eb2a0c9b83f0c1621dfc5e3917d81c0d182",
+      "skillFolderHash": "423e2966efae706c27f3374fb36e40a409e66c1e",
       "installedAt": "2026-07-27T09:05:35.960Z",
-      "updatedAt": "2026-10-17T14:18:45.043Z"
+      "updatedAt": "2026-10-24T09:35:40.929Z"
     },
     "research": {
       "source": "mattpocock/skills",
@@ -422,7 +424,8 @@
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "skillFolderHash": "aafaabf96fa3945d8a4069317a7a6d36b7169670",
       "installedAt": "2026-08-03T09:08:31.114Z",
-      "updatedAt": "2026-10-17T14:18:28.104Z"
+      "updatedAt": "2026-10-17T14:18:28.104Z",
+      "commit": "5b7cade4d68947f34dae71326a0ce89f09e22c9c"
     },
     "to-tickets": {
       "source": "mattpocock/skills",
@@ -431,97 +434,98 @@
       "skillPath": "skills/engineering/to-tickets/SKILL.md",
       "skillFolderHash": "2dee20ad722a31c04ededf9f2d83842473573045",
       "installedAt": "2026-08-03T09:08:31.115Z",
-      "updatedAt": "2026-10-17T14:18:30.385Z"
+      "updatedAt": "2026-10-17T14:18:30.385Z",
+      "commit": "9e2abf8611a345efbf779aacb171cff015bcdeb6"
     },
     "remotion-best-practices": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-best-practices/SKILL.md",
-      "skillFolderHash": "468853917f855717aa6a9090122008fac2c2fb55",
+      "skillFolderHash": "6d51b465df8e4558e5b44f2d6af9ea848463b39e",
       "installedAt": "2026-08-04T14:40:11.571Z",
-      "updatedAt": "2026-10-17T14:18:50.470Z"
+      "updatedAt": "2026-10-24T09:35:47.843Z"
     },
     "remotion-captions": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-captions/SKILL.md",
-      "skillFolderHash": "910b8b24aefbed7f7aeb1c0b9c3268a6bbad01ec",
+      "skillFolderHash": "a3b1b2a9bece5fad23920cd56762bf75c2032c38",
       "installedAt": "2026-08-04T14:40:11.572Z",
-      "updatedAt": "2026-10-17T14:18:52.307Z"
+      "updatedAt": "2026-10-24T09:35:50.027Z"
     },
     "remotion-create": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-create/SKILL.md",
-      "skillFolderHash": "323c165c1cbd31c5eb61097d6d42506fce2b5508",
+      "skillFolderHash": "6257b494703c07e484a125c7fc4891a6a23b86a4",
       "installedAt": "2026-08-04T14:40:11.573Z",
-      "updatedAt": "2026-10-17T14:18:54.716Z"
+      "updatedAt": "2026-10-24T09:35:51.708Z"
     },
     "remotion-docs": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-docs/SKILL.md",
-      "skillFolderHash": "75c69afc0606c539363d4dc0d42c937020d9b2b8",
+      "skillFolderHash": "a2f50584dad9d53043e819f8d50b6568168aab20",
       "installedAt": "2026-08-04T14:40:11.573Z",
-      "updatedAt": "2026-10-17T14:18:56.532Z"
+      "updatedAt": "2026-10-24T09:35:53.263Z"
     },
     "remotion-interactivity": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-interactivity/SKILL.md",
-      "skillFolderHash": "56acc309a50e95749c93ad7b11d2639c45e55595",
+      "skillFolderHash": "78b9e7b192f2f70b4efd67ee94923b49f0b0758a",
       "installedAt": "2026-08-04T14:40:11.573Z",
-      "updatedAt": "2026-10-17T14:18:58.128Z"
+      "updatedAt": "2026-10-24T09:35:54.820Z"
     },
     "remotion-maps": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-maps/SKILL.md",
-      "skillFolderHash": "ab81ad527b5fb523d129ee7eac14dc6e3d0dcc4f",
+      "skillFolderHash": "4742ea251c2c04889ebe0be47cb5207fba4c8d00",
       "installedAt": "2026-08-04T14:40:11.574Z",
-      "updatedAt": "2026-10-17T14:19:00.460Z"
+      "updatedAt": "2026-10-24T09:35:56.927Z"
     },
     "remotion-markup": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-markup/SKILL.md",
-      "skillFolderHash": "e11dde341da39ca91565ca04ec1b5deff51b0e14",
+      "skillFolderHash": "7f557ed8709999a76a6cfb87ede55689f81f6027",
       "installedAt": "2026-08-04T14:40:11.574Z",
-      "updatedAt": "2026-10-17T14:19:03.714Z"
+      "updatedAt": "2026-10-24T09:35:59.423Z"
     },
     "remotion-multimedia": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-multimedia/SKILL.md",
-      "skillFolderHash": "0b91a710f7462948da86693715e1c24118e0220d",
+      "skillFolderHash": "1dc55138b951827543112ca63f36b43e77c5bef5",
       "installedAt": "2026-08-04T14:40:11.574Z",
-      "updatedAt": "2026-10-17T14:19:05.411Z"
+      "updatedAt": "2026-10-24T09:36:01.017Z"
     },
     "remotion-render": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-render/SKILL.md",
-      "skillFolderHash": "9c15d9d9b4490769323ebd66034eb7f2902d2af6",
+      "skillFolderHash": "cb649a3e4b31443877ab9c58de69d392f5ccca4e",
       "installedAt": "2026-08-04T14:40:11.575Z",
-      "updatedAt": "2026-10-17T14:19:07.001Z"
+      "updatedAt": "2026-10-24T09:36:02.567Z"
     },
     "remotion-saas": {
       "source": "remotion-dev/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/remotion-dev/skills.git",
       "skillPath": "skills/remotion-saas/SKILL.md",
-      "skillFolderHash": "79bb1ca7c6b3378070df217576a19e5abd74884f",
+      "skillFolderHash": "3491bc39badc2d57fee76a42ad3badb3a9f511f4",
       "installedAt": "2026-08-04T14:40:11.575Z",
-      "updatedAt": "2026-10-17T14:19:08.525Z"
+      "updatedAt": "2026-10-24T09:36:04.268Z"
     },
     "simple-english": {
       "source": "AminBlg/SimpleEnglish",
@@ -594,72 +598,36 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
       "skillPath": "skills/hyperframes/SKILL.md",
-      "skillFolderHash": "85b42c0ba5f986597dc6a0f1b91086756f7316eb",
+      "skillFolderHash": "64d8858972128ce54c75e3eccc373d348ff85600",
       "installedAt": "2026-08-08T08:46:23.145Z",
-      "updatedAt": "2026-10-17T14:19:14.592Z"
-    },
-    "hyperframes-animation": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/hyperframes-animation/SKILL.md",
-      "skillFolderHash": "34d472ffc620da974ebef48882b9b81971712ecb",
-      "installedAt": "2026-08-08T08:46:23.147Z",
-      "updatedAt": "2026-10-17T14:19:18.804Z"
+      "updatedAt": "2026-10-24T09:37:10.865Z"
     },
     "hyperframes-cli": {
       "source": "heygen-com/hyperframes",
       "sourceType": "github",
       "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
       "skillPath": "skills/hyperframes-cli/SKILL.md",
-      "skillFolderHash": "aee8c579e00d5f4f598e0717cc7f980f4c3a9f51",
+      "skillFolderHash": "918cc84dcafea67f01171ccc74bb9c015804259d",
       "installedAt": "2026-08-08T08:46:23.148Z",
-      "updatedAt": "2026-10-17T14:19:21.796Z"
-    },
-    "hyperframes-core": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/hyperframes-core/SKILL.md",
-      "skillFolderHash": "2585691179d4e90b29fc406fb6cac55ff30b6699",
-      "installedAt": "2026-08-08T08:46:23.149Z",
-      "updatedAt": "2026-10-17T14:19:24.608Z"
-    },
-    "hyperframes-creative": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/hyperframes-creative/SKILL.md",
-      "skillFolderHash": "240b73aca6fa12575f473909b99dc96527fe0d6a",
-      "installedAt": "2026-08-08T08:46:23.149Z",
-      "updatedAt": "2026-10-17T14:20:21.832Z"
-    },
-    "hyperframes-keyframes": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/hyperframes-keyframes/SKILL.md",
-      "skillFolderHash": "3f631bbe5e46e487c9d73af4cbc60a0cc4f48cd3",
-      "installedAt": "2026-08-08T08:46:23.150Z",
-      "updatedAt": "2026-10-17T14:20:24.426Z"
+      "updatedAt": "2026-10-24T09:37:15.289Z"
     },
     "hyperframes-registry": {
       "source": "heygen-com/hyperframes",
       "sourceType": "github",
       "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
       "skillPath": "skills/hyperframes-registry/SKILL.md",
-      "skillFolderHash": "44e994d09c67b38791680e8f3ee33d454f7b98e2",
+      "skillFolderHash": "ca95458584add658afa2a9eaa986795949970103",
       "installedAt": "2026-08-08T08:46:23.150Z",
-      "updatedAt": "2026-10-17T14:20:26.530Z"
+      "updatedAt": "2026-10-24T09:37:18.289Z"
     },
     "media-use": {
       "source": "heygen-com/hyperframes",
       "sourceType": "github",
       "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
       "skillPath": "skills/media-use/SKILL.md",
-      "skillFolderHash": "cc2b1fc4a9e85619da48de709316c86a6e32a66c",
+      "skillFolderHash": "dc08ee0718e130db9705fc840efa60e6fa6e7743",
       "installedAt": "2026-08-08T08:46:23.151Z",
-      "updatedAt": "2026-10-17T14:21:18.617Z"
+      "updatedAt": "2026-10-24T09:38:43.242Z"
     },
     "context7": {
       "source": "edxeth/superlight-context7-skill",
@@ -683,10 +651,11 @@
       "source": "herdrdev/herdr",
       "sourceType": "github",
       "sourceUrl": "https://github.com/herdrdev/herdr.git",
+      "commit": "e8d7d9705a7a2c89cef4dd42079379f05685af87",
       "skillPath": "skills/herdr/SKILL.md",
       "skillFolderHash": "2be0d86d481d1bb29c62e11ef37b78d27d01b478",
       "installedAt": "2026-08-13T07:08:30.388Z",
-      "updatedAt": "2026-10-17T14:21:39.417Z"
+      "updatedAt": "2026-11-26T04:15:07.552Z"
     },
     "show-me": {
       "source": "humanlayer/skills",
@@ -702,9 +671,9 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/coreyhaines31/marketingskills.git",
       "skillPath": "skills/copywriting/SKILL.md",
-      "skillFolderHash": "5de411655b1692373f8950f56d50991bd5294a8e",
+      "skillFolderHash": "ce3f78a285cf452d48813d3482b293da8b62e7cd",
       "installedAt": "2026-08-18T07:04:00.244Z",
-      "updatedAt": "2026-10-17T14:21:42.796Z"
+      "updatedAt": "2026-11-03T03:59:24.968Z"
     },
     "grill-design": {
       "source": "will-ness-ai/skills",
@@ -720,292 +689,304 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/edxeth/agentsmd-skill.git",
       "skillPath": "skills/agentsmd/SKILL.md",
-      "skillFolderHash": "d4fbcbb30928df8ab7f153b867e75cc80d157464",
+      "skillFolderHash": "6b5240607e40e4eb43d318a77fd5faceaee7ad31",
       "installedAt": "2026-08-19T18:47:36.664Z",
-      "updatedAt": "2026-10-17T14:21:44.757Z"
+      "updatedAt": "2026-10-24T09:38:46.135Z"
     },
     "blast-radius": {
-      "source": "cursor/plugins",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/cursor/plugins.git",
-      "ref": "main",
-      "skillPath": "pstack/skills/blast-radius/SKILL.md",
-      "skillFolderHash": "9437b18aef01b61d24b57d0fd3de24386398b643",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/blast-radius/SKILL.md",
+      "skillFolderHash": "88d9b57545971959dd93878d6c6ac7f3a84737b8",
       "installedAt": "2026-08-24T07:23:26.906Z",
-      "updatedAt": "2026-10-17T14:21:48.286Z"
+      "updatedAt": "2026-11-21T09:07:43.940Z"
     },
     "principle-boundary-discipline": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-boundary-discipline/SKILL.md",
-      "skillFolderHash": "743b098e6874a93b11e9f4d5843c79a243580ae2",
+      "skillFolderHash": "d7c9f885052de6177eb888c51c22285f4d225278",
       "installedAt": "2026-08-24T07:23:26.908Z",
-      "updatedAt": "2026-09-25T12:33:05.990Z"
+      "updatedAt": "2026-11-21T09:07:43.988Z"
     },
     "principle-build-the-lever": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-build-the-lever/SKILL.md",
-      "skillFolderHash": "3fb3e945049f52b6a721e329901995fa6289221e",
+      "skillFolderHash": "12058cceb18fcc376d4d4769f4f6712f1ed28b62",
       "installedAt": "2026-08-24T07:23:26.909Z",
-      "updatedAt": "2026-09-25T12:33:05.991Z"
+      "updatedAt": "2026-11-21T09:07:43.989Z"
     },
     "principle-encode-lessons-in-structure": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-encode-lessons-in-structure/SKILL.md",
-      "skillFolderHash": "8875632be32ca6cff494def2810e5e71fceba65d",
+      "skillFolderHash": "1e42cd4db78cc95d0297dc0264c1a74439c90be9",
       "installedAt": "2026-08-24T07:23:26.909Z",
-      "updatedAt": "2026-09-25T12:33:05.991Z"
+      "updatedAt": "2026-11-21T09:07:43.991Z"
     },
     "principle-exhaust-the-design-space": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-exhaust-the-design-space/SKILL.md",
-      "skillFolderHash": "3c9528f7814d889dc91c2434cc942439a9dd6257",
+      "skillFolderHash": "3d93455dc2b3c0d9954e20384ed8569138bd1eb0",
       "installedAt": "2026-08-24T07:23:26.909Z",
-      "updatedAt": "2026-09-25T12:33:05.992Z"
+      "updatedAt": "2026-11-21T09:07:43.992Z"
     },
     "principle-experience-first": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-experience-first/SKILL.md",
       "skillFolderHash": "2dbcf0d0d4473ca3a93d17e2167b587cfec7f6da",
       "installedAt": "2026-08-24T07:23:26.910Z",
-      "updatedAt": "2026-09-25T12:33:05.992Z"
+      "updatedAt": "2026-11-21T09:07:43.994Z"
     },
     "principle-fix-root-causes": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-fix-root-causes/SKILL.md",
-      "skillFolderHash": "0ec22d21fffd180573f49ea239ee76083d6a6f40",
+      "skillFolderHash": "6edd70a10872c757a49aac1d0b7a34e696901ac3",
       "installedAt": "2026-08-24T07:23:26.910Z",
-      "updatedAt": "2026-09-25T12:33:05.992Z"
+      "updatedAt": "2026-11-21T09:07:44.003Z"
     },
     "principle-foundational-thinking": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-foundational-thinking/SKILL.md",
-      "skillFolderHash": "5880f6577956b14ee4ee89cb72c03fd8bd82a5ac",
+      "skillFolderHash": "49fc29c7f64b8f1e0ed56d2359c53243cc4e37d6",
       "installedAt": "2026-08-24T07:23:26.910Z",
-      "updatedAt": "2026-09-25T12:33:05.993Z"
+      "updatedAt": "2026-11-21T09:07:44.005Z"
     },
     "principle-guard-the-context-window": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-guard-the-context-window/SKILL.md",
-      "skillFolderHash": "8c132ce80504b04cb2c04070b9ca8c6932807037",
+      "skillFolderHash": "bf09c18e975ded9dc137631c6529db941dda24a2",
       "installedAt": "2026-08-24T07:23:26.911Z",
-      "updatedAt": "2026-09-25T12:33:05.993Z"
+      "updatedAt": "2026-11-21T09:07:44.006Z"
     },
     "principle-laziness-protocol": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-laziness-protocol/SKILL.md",
-      "skillFolderHash": "69c23647b389130012f04971c6912598e3f3b913",
+      "skillFolderHash": "cb8aa817489838fe615d0dfe321d263e8a3f1faa",
       "installedAt": "2026-08-24T07:23:26.911Z",
-      "updatedAt": "2026-09-25T12:33:05.993Z"
+      "updatedAt": "2026-11-21T09:07:44.009Z"
     },
     "principle-make-operations-idempotent": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-make-operations-idempotent/SKILL.md",
-      "skillFolderHash": "c69d590d8da3af63e34954aa21254e1ec9a2996c",
+      "skillFolderHash": "8fe8816c3620993245104a14bd83536b4362fda8",
       "installedAt": "2026-08-24T07:23:26.911Z",
-      "updatedAt": "2026-09-25T12:33:05.994Z"
+      "updatedAt": "2026-11-21T09:07:44.010Z"
     },
     "principle-migrate-callers-then-delete-legacy-apis": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md",
-      "skillFolderHash": "7b49b9000c86ea1ae142af47d0ff5f9f95199c34",
+      "skillFolderHash": "cf45195158110569ac6a97d0e8dbed04531373ed",
       "installedAt": "2026-08-24T07:23:26.911Z",
-      "updatedAt": "2026-09-25T12:33:05.994Z"
+      "updatedAt": "2026-11-21T09:07:44.012Z"
     },
     "principle-minimize-reader-load": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-minimize-reader-load/SKILL.md",
-      "skillFolderHash": "aec92309f89c6e7a4a3cad94e8b7929c1a371643",
+      "skillFolderHash": "83722d6d8707f842217b7e1e611b77933c1eb4a8",
       "installedAt": "2026-08-24T07:23:26.912Z",
-      "updatedAt": "2026-09-25T12:33:05.995Z"
-    },
-    "principle-model-the-domain": {
-      "source": "cursor/plugins",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/cursor/plugins.git",
-      "ref": "main",
-      "skillPath": "pstack/skills/principle-model-the-domain/SKILL.md",
-      "skillFolderHash": "6ea2f64ebf635cb2eb8391197e40f32e5f841557",
-      "installedAt": "2026-08-24T07:23:26.912Z",
-      "updatedAt": "2026-10-17T14:21:51.001Z"
+      "updatedAt": "2026-11-21T09:07:44.014Z"
     },
     "principle-never-block-on-the-human": {
-      "source": "cursor/plugins",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/cursor/plugins.git",
-      "ref": "main",
-      "skillPath": "pstack/skills/principle-never-block-on-the-human/SKILL.md",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/principle-never-block-on-the-human/SKILL.md",
       "skillFolderHash": "d2578043c77706411c48c5b7cfe03dc3d45e3b15",
       "installedAt": "2026-08-24T07:23:26.912Z",
-      "updatedAt": "2026-10-17T14:21:53.587Z"
+      "updatedAt": "2026-11-21T09:07:44.018Z"
     },
     "principle-outcome-oriented-execution": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-outcome-oriented-execution/SKILL.md",
       "skillFolderHash": "8d87411f36c74111e5e54a804dda727e2c034914",
       "installedAt": "2026-08-24T07:23:26.913Z",
-      "updatedAt": "2026-09-25T12:33:05.995Z"
+      "updatedAt": "2026-11-21T09:07:44.020Z"
     },
     "principle-prove-it-works": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-prove-it-works/SKILL.md",
-      "skillFolderHash": "41e2142b6479db1dfdb9c2a3b856a895af61089d",
+      "skillFolderHash": "71f6ab944f3fc9d5bb9b1b261edfa80ded54b96c",
       "installedAt": "2026-08-24T07:23:26.913Z",
-      "updatedAt": "2026-09-25T12:33:05.996Z"
+      "updatedAt": "2026-11-21T09:07:44.022Z"
     },
     "principle-redesign-from-first-principles": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-redesign-from-first-principles/SKILL.md",
-      "skillFolderHash": "7d6b29659ee81f3e4ce5475b868bf891a8041e7c",
+      "skillFolderHash": "20822072ed14c75eed7f527f734c5d347c43845e",
       "installedAt": "2026-08-24T07:23:26.914Z",
-      "updatedAt": "2026-09-25T12:33:05.996Z"
+      "updatedAt": "2026-11-21T09:07:44.024Z"
     },
     "principle-separate-before-serializing-shared-state": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-separate-before-serializing-shared-state/SKILL.md",
-      "skillFolderHash": "89505c32f2d472da415e7696a6893ad28e108c5f",
+      "skillFolderHash": "15bc5fb33e9b5848d3400857ebeac175044dc6c8",
       "installedAt": "2026-08-24T07:23:26.914Z",
-      "updatedAt": "2026-09-25T12:33:05.996Z"
+      "updatedAt": "2026-11-21T09:07:44.026Z"
     },
     "principle-sequence-verifiable-units": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-sequence-verifiable-units/SKILL.md",
-      "skillFolderHash": "c1b345dcea21e3d58e7012f8e6547974d295fb3a",
+      "skillFolderHash": "af35037d5f04bacc0654b6e05732d7ca37ff3023",
       "installedAt": "2026-08-24T07:23:26.914Z",
-      "updatedAt": "2026-09-25T12:33:05.996Z"
+      "updatedAt": "2026-11-21T09:07:44.030Z"
     },
     "principle-subtract-before-you-add": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-subtract-before-you-add/SKILL.md",
-      "skillFolderHash": "ea107acd74b874b27ec52983384d2ec7d4b8088a",
+      "skillFolderHash": "760f5b131e920c0e9914a0ef8cb4b875918af31a",
       "installedAt": "2026-08-24T07:23:26.915Z",
-      "updatedAt": "2026-09-25T12:33:05.997Z"
+      "updatedAt": "2026-11-21T09:07:44.032Z"
     },
     "principle-type-system-discipline": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-type-system-discipline/SKILL.md",
-      "skillFolderHash": "88836c25807833f4f8bc79b8c8542fc1c8c558b3",
+      "skillFolderHash": "5847636501d4a92dc1173a30fc09475fe22fbbca",
       "installedAt": "2026-08-24T07:23:26.915Z",
-      "updatedAt": "2026-09-25T12:33:05.997Z"
+      "updatedAt": "2026-11-21T09:07:44.041Z"
     },
     "show-me-your-work": {
-      "source": "cursor/plugins",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/cursor/plugins.git",
-      "ref": "main",
-      "skillPath": "pstack/skills/show-me-your-work/SKILL.md",
-      "skillFolderHash": "118c0642360ab53de52b3f8dd044102567dbcaa9",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/show-me-your-work/SKILL.md",
+      "skillFolderHash": "fed871deb32191d590ea96c39e29cd0304eb042d",
       "installedAt": "2026-08-24T07:23:26.917Z",
-      "updatedAt": "2026-10-17T14:21:56.348Z"
+      "updatedAt": "2026-11-21T09:07:44.051Z"
     },
     "technical-writing": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/technical-writing/SKILL.md",
-      "skillFolderHash": "062212933adc6148a035a440dc5208757864fb42",
+      "skillFolderHash": "545f2339fc1812c1b8343dec8937054a0dc29155",
       "installedAt": "2026-08-24T07:23:26.917Z",
-      "updatedAt": "2026-09-25T12:33:05.997Z"
+      "updatedAt": "2026-11-21T09:07:44.059Z"
     },
     "typescript-best-practices": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/typescript-best-practices/SKILL.md",
-      "skillFolderHash": "924cb1d5fee20dc4028a10bf98b26dec8cbdfd83",
+      "skillFolderHash": "1ccca3c7c0d358c0cd5edd313cd03a31fc75ee5f",
       "installedAt": "2026-08-24T07:23:26.918Z",
-      "updatedAt": "2026-09-25T12:33:05.998Z"
+      "updatedAt": "2026-11-21T09:07:44.063Z"
     },
     "unslop": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/unslop/SKILL.md",
-      "skillFolderHash": "d5baa969e71c4ddb563412b0ec170fa3b05b6d6e",
+      "skillFolderHash": "3319d5baa095167501a128703a008446dd099d0c",
       "installedAt": "2026-08-24T07:23:26.918Z",
-      "updatedAt": "2026-09-25T12:33:05.998Z"
+      "updatedAt": "2026-11-21T09:07:44.067Z"
     },
     "better-accessibility": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-accessibility/SKILL.md",
-      "skillFolderHash": "8fdb2f25f822c2ffaca438e2d325eed9ac6e9b9b",
+      "skillFolderHash": "fab04847b6c09bf54e981098cfb03faca0e1a752",
       "installedAt": "2026-08-26T07:58:13.519Z",
-      "updatedAt": "2026-10-09T12:59:52.094Z"
+      "updatedAt": "2026-10-24T09:35:15.047Z"
     },
     "better-interface": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-interface/SKILL.md",
-      "skillFolderHash": "c2aa3269f78969b8f51e721f5f873401916ace9a",
+      "skillFolderHash": "3c70c802b8085c1f600d00421c6cc55af2eb5d44",
       "installedAt": "2026-08-26T07:58:13.521Z",
-      "updatedAt": "2026-10-09T12:59:52.096Z"
+      "updatedAt": "2026-10-24T09:35:18.530Z"
     },
     "better-layout": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-layout/SKILL.md",
-      "skillFolderHash": "7ffa8ef65b63bd160eef9d32d1a4493d98260d0f",
+      "skillFolderHash": "4c3a6e2e53026e171e79b17b0d86c8d4d8639f49",
       "installedAt": "2026-08-26T07:58:13.521Z",
-      "updatedAt": "2026-10-09T12:59:52.096Z"
+      "updatedAt": "2026-10-24T09:35:21.531Z"
     },
     "better-writing": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/better-writing/SKILL.md",
-      "skillFolderHash": "4589785678cb20ee3f2dec9cbbb1149bc408fbc1",
+      "skillFolderHash": "91039f39cc4cc2b7c0dd16174076a09e2e222a29",
       "installedAt": "2026-08-26T07:58:13.522Z",
-      "updatedAt": "2026-10-09T12:59:52.097Z"
+      "updatedAt": "2026-10-24T09:35:24.423Z"
     },
     "break": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/break/SKILL.md",
-      "skillFolderHash": "35be06d826768f2872e16171276ac9a8ae276f59",
+      "skillFolderHash": "298103b60b29e8dbb0dc1d79018e2823c8a3181e",
       "installedAt": "2026-08-26T07:58:13.522Z",
-      "updatedAt": "2026-10-09T12:59:52.097Z"
+      "updatedAt": "2026-10-24T09:35:27.048Z"
     },
     "explain-interface": {
       "source": "jakubkrehel/skills",
@@ -1021,18 +1002,18 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/interface-review/SKILL.md",
-      "skillFolderHash": "b12ef009667dcb25cc816e0a71e8b5ce5156afa6",
+      "skillFolderHash": "4e372ebcf72ac94e42e63549deed5cb2d82806a2",
       "installedAt": "2026-08-26T07:58:13.523Z",
-      "updatedAt": "2026-10-09T12:59:52.101Z"
+      "updatedAt": "2026-10-24T09:35:29.550Z"
     },
     "variant": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/variant/SKILL.md",
-      "skillFolderHash": "9714e4e95df9cd76f6235abbe801a277dcbac16a",
+      "skillFolderHash": "bfc2e0e14176809a1c67dae696986a3bd36de74d",
       "installedAt": "2026-08-26T07:58:13.524Z",
-      "updatedAt": "2026-10-17T14:18:39.151Z"
+      "updatedAt": "2026-10-24T09:35:32.448Z"
     },
     "security-audit": {
       "source": "cloudflare/security-audit-skill",
@@ -1048,9 +1029,9 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/emilkowalski/skill.git",
       "skillPath": "skills/animate/SKILL.md",
-      "skillFolderHash": "a92e36f28d741aee4ff77d1a001300d7e86e07fe",
+      "skillFolderHash": "fe46ac61092a8cf086dce6a907fc98295a600d3d",
       "installedAt": "2026-09-16T08:47:46.507Z",
-      "updatedAt": "2026-10-09T12:59:31.132Z"
+      "updatedAt": "2026-11-03T03:59:24.749Z"
     },
     "animate-expo": {
       "source": "emilkowalski/skill",
@@ -1144,67 +1125,34 @@
       "updatedAt": "2026-10-05T06:38:58.897Z"
     },
     "why": {
-      "source": "DBULL7/pstack-pi",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/DBULL7/pstack-pi.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/why/SKILL.md",
-      "skillFolderHash": "c149f66ca240ffe344634f6f54f97d24a4af7a1d",
+      "skillFolderHash": "2608dc2d93794dd7060b826b81b6da0be6bc673c",
       "installedAt": "2026-09-25T07:42:26.307Z",
-      "updatedAt": "2026-09-25T07:42:26.307Z"
+      "updatedAt": "2026-11-21T09:07:44.076Z"
     },
     "principle-attack-the-premise": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-attack-the-premise/SKILL.md",
-      "skillFolderHash": "ea77149f38bdfa5002591fa35af87ed45dd5574c",
+      "skillFolderHash": "c82bc65197a802bce740f4a65d39e9c600c79013",
       "installedAt": "2026-09-25T12:32:30.624Z",
-      "updatedAt": "2026-09-25T12:33:05.989Z"
+      "updatedAt": "2026-11-21T09:07:43.984Z"
     },
     "principle-test-behavior-not-implementation": {
-      "source": "FasalZein/pi-pstack",
+      "source": "FasalZein/pstack-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/FasalZein/pi-pstack.git",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
       "skillPath": "skills/principle-test-behavior-not-implementation/SKILL.md",
-      "skillFolderHash": "4c5cb15166bd6bcc5023e3180ed0105ea4a6e06a",
+      "skillFolderHash": "76d920dd320db21e8e8bc2a316554acfb1d23263",
       "installedAt": "2026-09-25T12:32:30.632Z",
-      "updatedAt": "2026-09-25T12:33:05.997Z"
-    },
-    "hyperframes-audio": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/hyperframes-audio/SKILL.md",
-      "skillFolderHash": "a0f60ce0e9bfc8f7b406b8f366cd899150b3f765",
-      "installedAt": "2026-09-26T09:13:38.900Z",
-      "updatedAt": "2026-10-17T14:21:23.155Z"
-    },
-    "hyperframes-studio": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/hyperframes-studio/SKILL.md",
-      "skillFolderHash": "d6839000fac37b56ff86526e115074f8d7ecc2bd",
-      "installedAt": "2026-09-26T09:13:38.907Z",
-      "updatedAt": "2026-10-17T14:21:25.504Z"
-    },
-    "motion-graphics": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/motion-graphics/SKILL.md",
-      "skillFolderHash": "00a46ea0b7f9b1f55eb0c798dc0a82207c0ebaa6",
-      "installedAt": "2026-09-26T09:13:38.908Z",
-      "updatedAt": "2026-10-17T14:21:28.674Z"
-    },
-    "product-launch-video": {
-      "source": "heygen-com/hyperframes",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/heygen-com/hyperframes.git",
-      "skillPath": "skills/product-launch-video/SKILL.md",
-      "skillFolderHash": "7bc4bd98cd0d89b90b473030d59d98732aff439e",
-      "installedAt": "2026-09-26T10:14:47.748Z",
-      "updatedAt": "2026-10-17T14:21:31.380Z"
+      "updatedAt": "2026-11-21T09:07:44.036Z"
     },
     "visual-pr": {
       "source": "humanlayer/skills",
@@ -1331,36 +1279,36 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/build-design/SKILL.md",
-      "skillFolderHash": "efab576ec92cc8d2117c12983de445ef07f1f276",
+      "skillFolderHash": "731a41f0a0357bb107786bc5044875a52496c0c2",
       "installedAt": "2026-10-09T12:59:52.100Z",
-      "updatedAt": "2026-10-09T12:59:52.100Z"
+      "updatedAt": "2026-10-24T09:35:35.308Z"
     },
     "state-machine": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",
       "sourceUrl": "https://github.com/jakubkrehel/skills.git",
       "skillPath": "skills/state-machine/SKILL.md",
-      "skillFolderHash": "642e1a1814fb06f59cbe054ae07fe0a12fed7c95",
+      "skillFolderHash": "1c8188521cc48138f426e84f2598ecdfae2aead5",
       "installedAt": "2026-10-09T12:59:52.101Z",
-      "updatedAt": "2026-10-17T14:18:42.644Z"
+      "updatedAt": "2026-11-03T03:59:24.832Z"
     },
     "diagram-design": {
       "source": "cathrynlavery/diagram-design",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cathrynlavery/diagram-design.git",
       "skillPath": "skills/diagram-design/SKILL.md",
-      "skillFolderHash": "01e393ce6ef4820bc71b90102895815fa6e6676b",
+      "skillFolderHash": "fc621a41771cbfa1836b9e41592c6e123936d133",
       "installedAt": "2026-10-12T06:47:12.001Z",
-      "updatedAt": "2026-10-17T14:22:19.149Z"
+      "updatedAt": "2026-10-24T09:39:25.383Z"
     },
     "coss": {
       "source": "cosscom/ui",
       "sourceType": "github",
       "sourceUrl": "https://github.com/cosscom/ui.git",
       "skillPath": "apps/ui/skills/coss/SKILL.md",
-      "skillFolderHash": "8ce6ae44d93e8a8d32d699c1e57133a776843304",
+      "skillFolderHash": "32246f59c427a97c4448f067309521594f672d2d",
       "installedAt": "2026-10-17T14:17:05.173Z",
-      "updatedAt": "2026-10-17T14:17:05.173Z"
+      "updatedAt": "2026-10-24T09:39:33.719Z"
     },
     "coss-particles": {
       "source": "cosscom/ui",
@@ -1376,10 +1324,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/Leonxlnx/taste-skill.git",
       "skillPath": "skills/taste-skill/SKILL.md",
-      "skillFolderHash": "2a22452297d559ea5ad97c178879d30ee3ec8022",
+      "skillFolderHash": "844f3cf223d25a29e75f7965d095a093938282df",
       "pluginName": "taste-skill",
       "installedAt": "2026-10-22T21:33:41.396Z",
-      "updatedAt": "2026-10-22T21:33:41.396Z"
+      "updatedAt": "2026-11-03T03:59:25.518Z"
     },
     "hallmark": {
       "source": "nutlope/hallmark",
@@ -1390,6 +1338,429 @@
       "pluginName": "hallmark",
       "installedAt": "2026-10-23T13:00:31.236Z",
       "updatedAt": "2026-10-23T13:00:31.236Z"
+    },
+    "stageshow": {
+      "source": "benjitaylor/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/benjitaylor/skills.git",
+      "skillPath": "stageshow/SKILL.md",
+      "skillFolderHash": "5f24a58c1b28ba9d208e576e3c6267ccd1fc1769",
+      "installedAt": "2026-11-01T20:13:59.945Z",
+      "updatedAt": "2026-11-01T20:13:59.945Z"
+    },
+    "build-design-library": {
+      "source": "FasalZein/design-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/design-skills.git",
+      "skillFolderHash": "606208421ca969ee5e29c05621377d21ee1d70423506f1eca73e8a4cf94e3a1e",
+      "installedAt": "2026-11-03T06:17:47.161Z",
+      "updatedAt": "2026-11-03T06:17:47.161Z",
+      "skillPath": "build-design-library/SKILL.md"
+    },
+    "keyboard": {
+      "source": "raphaelsalaja/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/raphaelsalaja/skills.git",
+      "skillPath": "skills/keyboard/SKILL.md",
+      "skillFolderHash": "5c144cc27e3ff3fdb9c81c03a562ad99cc85f2c3",
+      "installedAt": "2026-11-06T07:07:14.286Z",
+      "updatedAt": "2026-11-06T07:07:14.286Z"
+    },
+    "match": {
+      "source": "raphaelsalaja/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/raphaelsalaja/skills.git",
+      "skillPath": "skills/match/SKILL.md",
+      "skillFolderHash": "9c81977e95bf7a2995dea8eed9053ed1c2ffa8d0",
+      "installedAt": "2026-11-06T07:07:16.343Z",
+      "updatedAt": "2026-11-06T07:07:16.343Z"
+    },
+    "frames": {
+      "source": "raphaelsalaja/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/raphaelsalaja/skills.git",
+      "skillPath": "skills/frames/SKILL.md",
+      "skillFolderHash": "97cda7942dfc24951a8174eba4f7390615011070",
+      "installedAt": "2026-11-06T07:07:17.895Z",
+      "updatedAt": "2026-11-06T07:07:17.895Z"
+    },
+    "icons": {
+      "source": "raphaelsalaja/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/raphaelsalaja/skills.git",
+      "skillPath": "skills/icons/SKILL.md",
+      "skillFolderHash": "f41a377ae0a59456831a228ddff1e6e08db35f2e",
+      "installedAt": "2026-11-06T07:07:19.947Z",
+      "updatedAt": "2026-11-06T07:07:19.947Z"
+    },
+    "remove-animations": {
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/emilkowalski/skills.git",
+      "skillPath": "skills/remove-animations/SKILL.md",
+      "skillFolderHash": "e1d06083891b6445c7fb5dae31f06b1e8b81f0dc",
+      "installedAt": "2026-11-06T07:07:21.857Z",
+      "updatedAt": "2026-11-06T07:07:21.857Z"
+    },
+    "benchmark-checklist": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/benchmark-checklist/SKILL.md",
+      "skillFolderHash": "95621ebe5e1571f3689186adc741c2de2ab96552",
+      "installedAt": "2026-11-09T07:47:21.668Z",
+      "updatedAt": "2026-11-21T09:07:43.938Z"
+    },
+    "correct": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/correct/SKILL.md",
+      "skillFolderHash": "5ebee6f7fe9cd7f97b1c698dbbf4f19ed8c4c5f4",
+      "installedAt": "2026-11-09T07:47:21.669Z",
+      "updatedAt": "2026-11-21T09:07:43.942Z"
+    },
+    "create-formal-verification-skill": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/create-formal-verification-skill/SKILL.md",
+      "skillFolderHash": "091f2a26d46f7bed511d0532a1329532a45899e0",
+      "installedAt": "2026-11-09T07:47:21.670Z",
+      "updatedAt": "2026-11-21T09:07:43.944Z"
+    },
+    "in-your-own-words": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/in-your-own-words/SKILL.md",
+      "skillFolderHash": "e5ff93020dd4ed33b80d9df9a235d1945c676a0d",
+      "installedAt": "2026-11-09T07:47:21.670Z",
+      "updatedAt": "2026-11-21T09:07:43.949Z"
+    },
+    "maintain-formal-verification-skill": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/maintain-formal-verification-skill/SKILL.md",
+      "skillFolderHash": "0b843c90b8b04a639dbd86fec9795610374715f2",
+      "installedAt": "2026-11-09T07:47:21.671Z",
+      "updatedAt": "2026-11-21T09:07:43.980Z"
+    },
+    "principle-explain-the-number": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/principle-explain-the-number/SKILL.md",
+      "skillFolderHash": "8461455edc3b13feef93aba9a600b3af16f4a2f9",
+      "installedAt": "2026-11-09T07:47:21.676Z",
+      "updatedAt": "2026-11-21T09:07:43.996Z"
+    },
+    "statechart": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/statechart/SKILL.md",
+      "skillFolderHash": "ac3bf837661ac66449bc07bf93e7b2ed191c11c8",
+      "installedAt": "2026-11-09T07:47:21.682Z",
+      "updatedAt": "2026-11-21T09:07:44.053Z"
+    },
+    "untangle-codebase": {
+      "source": "caldoai/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/caldoai/skills.git",
+      "skillPath": "skills/untangle-codebase/SKILL.md",
+      "skillFolderHash": "bf2f9fc0f8dcd62103862d30260007dfecd7ea35",
+      "pluginName": "untangle-codebase",
+      "installedAt": "2026-11-13T16:22:05.597Z",
+      "updatedAt": "2026-11-13T16:22:05.597Z"
+    },
+    "bro": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/bro/SKILL.md",
+      "skillFolderHash": "53c3b2c5dc11fe0ee4156468da27505df9239dc6",
+      "installedAt": "2026-11-14T07:54:29.924Z",
+      "updatedAt": "2026-11-21T09:07:43.941Z"
+    },
+    "ci-speedup": {
+      "source": "starslingdev/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/starslingdev/skills.git",
+      "commit": "86371ac7831b3a55abd8ffa2ea83b0b36ca039d1",
+      "skillPath": "skills/ci-speedup/SKILL.md",
+      "skillFolderHash": "8284415269189bff906ce4639ef878e7050214f4",
+      "installedAt": "2026-11-15T09:30:50.684Z",
+      "updatedAt": "2026-11-20T10:27:46.856Z"
+    },
+    "hairline-adopt": {
+      "source": "lucasmarkes/hairline",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/lucasmarkes/hairline.git",
+      "commit": "034f4bf9902c6adcf3cf39d82f85e6010cb4e094",
+      "skillPath": "skills/hairline-adopt/SKILL.md",
+      "skillFolderHash": "57fcc50e29344fd586c5702e0961f72a23573096",
+      "installedAt": "2026-11-16T13:01:52.869Z",
+      "updatedAt": "2026-11-16T13:01:52.869Z"
+    },
+    "hairline-create": {
+      "source": "lucasmarkes/hairline",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/lucasmarkes/hairline.git",
+      "commit": "034f4bf9902c6adcf3cf39d82f85e6010cb4e094",
+      "skillPath": "skills/hairline-create/SKILL.md",
+      "skillFolderHash": "9122ab45de4118de7c20fa762753234a3430c83f",
+      "installedAt": "2026-11-16T13:01:52.871Z",
+      "updatedAt": "2026-11-16T13:01:52.871Z"
+    },
+    "cf-cli": {
+      "source": "cloudflare/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cloudflare/skills.git",
+      "commit": "cbf893b954222276bf1af57e5f23379231e0efb9",
+      "skillPath": "skills/cf-cli/SKILL.md",
+      "skillFolderHash": "8fc54810c8299bd9926eb86b7ba08f95ad7f1202",
+      "installedAt": "2026-11-17T06:14:33.726Z",
+      "updatedAt": "2026-11-17T06:14:33.726Z"
+    },
+    "agent-desktop": {
+      "source": "vercel-labs/agent-desktop",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/agent-desktop.git",
+      "commit": "e8934a5e95e1d212c74ead95cd3e4701c04eca31",
+      "skillPath": "skills/agent-desktop/SKILL.md",
+      "skillFolderHash": "2b8dc2b7d5927a1e21713db09683e1ca3e87f2bc",
+      "installedAt": "2026-11-17T06:56:02.599Z",
+      "updatedAt": "2026-11-18T11:06:09.225Z"
+    },
+    "hegel": {
+      "source": "hegeldev/hegel-skill",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/hegeldev/hegel-skill.git",
+      "commit": "88dc42e0751539d8c68208a8210f70f34f3e275d",
+      "skillPath": "skills/hegel/SKILL.md",
+      "skillFolderHash": "7d04523f31994e770294843b3d10188c2c09506f",
+      "installedAt": "2026-11-17T08:05:31.267Z",
+      "updatedAt": "2026-11-17T08:05:31.267Z"
+    },
+    "hegel-review": {
+      "source": "hegeldev/hegel-skill",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/hegeldev/hegel-skill.git",
+      "commit": "88dc42e0751539d8c68208a8210f70f34f3e275d",
+      "skillPath": "skills/hegel-review/SKILL.md",
+      "skillFolderHash": "dea63ddc5ba83370ba09d9779324fda7e2138606",
+      "installedAt": "2026-11-17T08:05:31.269Z",
+      "updatedAt": "2026-11-17T08:05:31.269Z"
+    },
+    "create-verification-skill": {
+      "source": "e2e-inc/e2e",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/e2e-inc/e2e.git",
+      "commit": "b369e382bbb4480881cbdab849b43ea870d81684",
+      "skillPath": "skills/create-verification-skill/SKILL.md",
+      "skillFolderHash": "ba107482694859b9b60658fe3effcd56ca30ffa6",
+      "installedAt": "2026-11-17T16:19:53.753Z",
+      "updatedAt": "2026-11-17T16:19:53.753Z"
+    },
+    "e2e": {
+      "source": "e2e-inc/e2e",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/e2e-inc/e2e.git",
+      "commit": "b369e382bbb4480881cbdab849b43ea870d81684",
+      "skillPath": "skills/e2e/SKILL.md",
+      "skillFolderHash": "219c49eb7097d17b940e06039f8762faf4aad261",
+      "installedAt": "2026-11-17T16:19:53.757Z",
+      "updatedAt": "2026-11-17T16:19:53.757Z"
+    },
+    "migrate-to-e2e": {
+      "source": "e2e-inc/e2e",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/e2e-inc/e2e.git",
+      "commit": "b369e382bbb4480881cbdab849b43ea870d81684",
+      "skillPath": "skills/migrate-to-e2e/SKILL.md",
+      "skillFolderHash": "825f99927b8e57571ab144573b2f41c876010b8e",
+      "installedAt": "2026-11-17T16:19:53.758Z",
+      "updatedAt": "2026-11-17T16:19:53.758Z"
+    },
+    "agent-desktop-macos": {
+      "source": "vercel-labs/agent-desktop",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/agent-desktop.git",
+      "commit": "e8934a5e95e1d212c74ead95cd3e4701c04eca31",
+      "skillPath": "skills/agent-desktop-macos/SKILL.md",
+      "skillFolderHash": "7582007134c11989e49da22d3b0fae6d2a1dbee0",
+      "installedAt": "2026-11-18T11:06:09.228Z",
+      "updatedAt": "2026-11-18T11:06:09.228Z"
+    },
+    "ci-secure": {
+      "source": "starslingdev/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/starslingdev/skills.git",
+      "commit": "86371ac7831b3a55abd8ffa2ea83b0b36ca039d1",
+      "skillPath": "skills/ci-secure/SKILL.md",
+      "skillFolderHash": "04f8f2f44575e7c45c19a95ed44e0cc238a397b3",
+      "installedAt": "2026-11-20T10:27:46.854Z",
+      "updatedAt": "2026-11-20T10:27:46.854Z"
+    },
+    "ci-score": {
+      "source": "starslingdev/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/starslingdev/skills.git",
+      "commit": "86371ac7831b3a55abd8ffa2ea83b0b36ca039d1",
+      "skillPath": "skills/ci-score/SKILL.md",
+      "skillFolderHash": "a4ceada16cff39d9492b6a6a575d9566fd2214ae",
+      "installedAt": "2026-11-20T10:27:46.855Z",
+      "updatedAt": "2026-11-20T10:27:46.855Z"
+    },
+    "no-comments": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/no-comments/SKILL.md",
+      "skillFolderHash": "5fdc25d072f4a24ad4ddc2eea36d0fe55d9a8664",
+      "installedAt": "2026-11-21T08:20:07.969Z",
+      "updatedAt": "2026-11-21T09:07:43.983Z"
+    },
+    "arena": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/arena/SKILL.md",
+      "skillFolderHash": "779ca0b664bdb3b0134914aa537075bc9e0ba777",
+      "installedAt": "2026-11-21T09:07:43.935Z",
+      "updatedAt": "2026-11-21T09:07:43.935Z"
+    },
+    "figure-it-out": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/figure-it-out/SKILL.md",
+      "skillFolderHash": "67063596c3eebc60780df4d5d5752cccc37360e6",
+      "installedAt": "2026-11-21T09:07:43.946Z",
+      "updatedAt": "2026-11-21T09:07:43.946Z"
+    },
+    "how": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/how/SKILL.md",
+      "skillFolderHash": "b2b286a66eb59ff921bc020b109014a67c95d98d",
+      "installedAt": "2026-11-21T09:07:43.947Z",
+      "updatedAt": "2026-11-21T09:07:43.947Z"
+    },
+    "interrogate": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/interrogate/SKILL.md",
+      "skillFolderHash": "21e5cb0f92026ecb153c718696a871a091aae653",
+      "installedAt": "2026-11-21T09:07:43.950Z",
+      "updatedAt": "2026-11-21T09:07:43.950Z"
+    },
+    "ketchup": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/ketchup/SKILL.md",
+      "skillFolderHash": "01c36585506764e9b40b2bfb165a9943b403b158",
+      "installedAt": "2026-11-21T09:07:43.964Z",
+      "updatedAt": "2026-11-21T09:07:43.964Z"
+    },
+    "ketchup-video": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/ketchup-video/SKILL.md",
+      "skillFolderHash": "73f013af52a35306c4bb5b484dae72bf1c8f9edd",
+      "installedAt": "2026-11-21T09:07:43.977Z",
+      "updatedAt": "2026-11-21T09:07:43.977Z"
+    },
+    "maintain-verification-skill": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/maintain-verification-skill/SKILL.md",
+      "skillFolderHash": "84f900d95cd27687a0bf45e4064f66231bca3031",
+      "installedAt": "2026-11-21T09:07:43.981Z",
+      "updatedAt": "2026-11-21T09:07:43.981Z"
+    },
+    "principle-model-the-domain": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/principle-model-the-domain/SKILL.md",
+      "skillFolderHash": "90e1d94729175ce6899cc57e5b0250dbf73de8b4",
+      "installedAt": "2026-11-21T09:07:44.017Z",
+      "updatedAt": "2026-11-21T09:07:44.017Z"
+    },
+    "recall": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/recall/SKILL.md",
+      "skillFolderHash": "f3414f6b796cb2384413c5f2b9811a198b75fff0",
+      "installedAt": "2026-11-21T09:07:44.043Z",
+      "updatedAt": "2026-11-21T09:07:44.043Z"
+    },
+    "reflect": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/reflect/SKILL.md",
+      "skillFolderHash": "0abb1aa88f86d9afc8f708b777224c615ca5f678",
+      "installedAt": "2026-11-21T09:07:44.045Z",
+      "updatedAt": "2026-11-21T09:07:44.045Z"
+    },
+    "sharpen": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/sharpen/SKILL.md",
+      "skillFolderHash": "672ef555c7b4c24b4a5bd016647c5d836a1d6aa6",
+      "installedAt": "2026-11-21T09:07:44.049Z",
+      "updatedAt": "2026-11-21T09:07:44.049Z"
+    },
+    "swarm": {
+      "source": "FasalZein/pstack-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/FasalZein/pstack-skills.git",
+      "commit": "7cf8b5425ba6ddcfb044cfc238caa2c849140db9",
+      "skillPath": "skills/swarm/SKILL.md",
+      "skillFolderHash": "6e1c04cce55beeabb17f28a97267ebf639ff1748",
+      "installedAt": "2026-11-21T09:07:44.056Z",
+      "updatedAt": "2026-11-21T09:07:44.056Z"
+    },
+    "gridlines": {
+      "source": "pritamux/gridlines",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/pritamux/gridlines.git",
+      "commit": "20d0944c8eec66957c1bde9c9919345ab4c6b4eb",
+      "skillPath": "skills/gridlines/SKILL.md",
+      "skillFolderHash": "125cf01cb54ef81fd8ec064ecac60df4bddbd89d",
+      "installedAt": "2026-11-21T18:35:34.870Z",
+      "updatedAt": "2026-11-21T18:35:34.870Z"
     }
   },
   "dismissed": {

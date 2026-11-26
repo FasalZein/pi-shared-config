@@ -7,6 +7,8 @@ type Word = { text: string; start: number; end: number; dynamic?: boolean };
 type Segment = { words: Word[]; source: string; depth: number; stdin: boolean };
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+/** An s or y sed command with an optional line, $ or /regex/ address: `s/a/b/`, `1,5s|x|y|g`, `/re/s#a#b#`. */
+const SED_SCRIPT = /^(?:[\d$,]+|\/[^/]*\/)?\s*[sy][^\w\s\\]/;
 const KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
@@ -59,12 +61,14 @@ export function parseSegments(source: string, baseDepth = 0): Segment[] {
 			segments.push(...parseSegments(source.slice(i + 1, end), depth + 1));
 			add("_", i);
 			word!.dynamic = true;
+			word!.end = end + 1;
 			return end;
 		}
 		const end = closeParen(i + 2);
 		segments.push(...parseSegments(source.slice(i + 2, end), depth + 1));
 		add("_", i);
 		word!.dynamic = true;
+		word!.end = end + 1;
 		return end;
 	};
 
