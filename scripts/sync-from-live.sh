@@ -31,7 +31,8 @@ BIN_FILES=(wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-
 # unlocked folders in the skill store; the repository ships them as local copies.
 VENDORED_SKILLS=(msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader)
 # Live skill links that a fresh machine cannot restore (no lock entry) and that no shipped file needs.
-EXCLUDED_LINKS=(to-prd to-slices resolving-merge-conflicts design-md press-cli folio ponytail-review tidy)
+# deadbolt is the host secret store's local skill (no lock source); 2password is retired with 1Password.
+EXCLUDED_LINKS=(to-prd to-slices resolving-merge-conflicts design-md press-cli folio ponytail-review tidy deadbolt 2password)
 # Live docs that shipped agents read by path (~/.pi/agent/docs/...). docs/workflow.md stays curated.
 DOC_FILES=(GLOSSARY.md agent-docs-review.md break-review.md crap-pipelines.md data-audit-review.md
   mutation-pipelines.md plan-review-gaps.md research-review.md security-review.md)

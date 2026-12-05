@@ -76,7 +76,7 @@ The lock includes the current 24 Matt Pocock skills. It includes `grill-me`, whi
 
 The setup also restores the research auxiliary set. This set includes standards, history, documentation, search, browsing, conversion, and technical-writing skills. All skills named by retained subagents are present through the lock, the link manifest, selected packages, or the local skills `build-rules`, `data-plane`, `msw`, `browser-checks`, `agentsmd`, `find-standards`, and `pi-session-reader`. Agents inject `build-rules` and `data-plane`. Every skill link resolves on a new machine: its skill is in the lock. The sync stops when the live setup has a link that the lock cannot restore, until the link is added to `VENDORED_SKILLS` or `EXCLUDED_LINKS` in `scripts/sync-from-live.sh`. Setup replaces an old link at a local skill path before it copies the local skill.
 
-The retired `to-prd` and `to-slices` links are not restored.
+The retired `to-prd` and `to-slices` links are not restored. Neither is the retired 1Password skill `2password`: secrets on the owner's Mac live in Deadbolt, whose local `deadbolt` skill (`~/.agents/skills/deadbolt`, linked from `~/.pi/agent/skills/deadbolt`) has no lock source and stays a host-only link that the sync excludes.
 
 ## Local skill adaptations
 
@@ -140,7 +140,7 @@ The skills of the private `FasalZein/pi-pstack` repository restore from its publ
 
 `scripts/private_names.py` checks every text file of this repository (as part of `scripts/check-config.py`) for the names of the owner's private projects. It stores them as hashes, which keeps a removed name from coming back but does not keep it secret. `scripts/check-config.py` rejects a `pi-pstack` source in the shipped lock.
 
-The sync excludes the retired `to-prd` and `to-slices` links. It keeps the repository version of `docs/workflow.md`.
+The sync excludes the retired `to-prd` and `to-slices` links, the retired `2password` link and the host-only `deadbolt` link. It keeps the repository version of `docs/workflow.md`.
 
 ## Verify
 

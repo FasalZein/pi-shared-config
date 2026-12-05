@@ -359,7 +359,7 @@ Verified code: `bin/wt` in ~/.pi/agent.
 
 ## This Mac
 
-- 1Password: reach it only through the host wrapper.
+- Secrets: Deadbolt, as `deadbolt://` references. Recipe: ~/.pi/agent/skills/deadbolt/SKILL.md.
 - Missing CLI tool: run it once with nix.
 - Reports go to `~/.pi/artifacts`.
 EOF_AGENTS
@@ -638,6 +638,9 @@ os.symlink("/tmp/retired-prd", target / "to-prd")
 # Live links with no lock entry: excluded by name, or shipped as a vendored copy.
 os.symlink("../../../.agents/skills/folio", target / "folio")
 os.symlink("/tmp/retired-slices", target / "to-slices")
+# The host secret store's local skill (no lock entry) and the retired 2password skill.
+os.symlink("../../../.agents/skills/deadbolt", target / "deadbolt")
+os.symlink("../../../.agents/skills/2password", target / "2password")
 PY
 for file in env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts lib/env.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts; do
   cp "$SYNC_REPO/extensions/$file" "$LIVE_AGENT/extensions/$file"
@@ -839,7 +842,7 @@ if manifest.get("version") != 1:
 links = manifest["links"]
 if "to-spec" not in links:
     raise SystemExit("live sync did not retain an active skill link")
-if {"to-prd", "to-slices", "folio"} & links.keys():
+if {"to-prd", "to-slices", "folio", "deadbolt", "2password"} & links.keys():
     raise SystemExit("live sync retained a retired skill link")
 PY
 

@@ -1,7 +1,6 @@
 {
   "version": 1,
   "links": {
-    "2password": "../../../.agents/skills/2password",
     "agent-browser": "../../../.agents/skills/agent-browser",
     "animate": "../../../.agents/skills/animate",
     "animate-expo": "../../../.agents/skills/animate-expo",

@@ -1265,15 +1265,6 @@
       "installedAt": "2026-10-06T12:52:55.010Z",
       "updatedAt": "2026-10-07T20:22:03.408Z"
     },
-    "2password": {
-      "source": "kitlangton/2password",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/kitlangton/2password.git",
-      "skillPath": "skills/2password/SKILL.md",
-      "skillFolderHash": "84a70ae6b98b6052ebce164e7aa7cbb132a44410",
-      "installedAt": "2026-10-07T06:08:58.030Z",
-      "updatedAt": "2026-10-07T06:08:58.030Z"
-    },
     "build-design": {
       "source": "jakubkrehel/skills",
       "sourceType": "github",

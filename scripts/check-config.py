@@ -143,6 +143,9 @@ for name, destination in symlink_manifest.get("links", {}).items():
         fail(f"skill {name} is both a link and a vendored folder")
 if {"to-prd", "to-slices"} & symlinked_skills:
     fail("retired to-prd or to-slices skill links are present")
+# Secrets live in Deadbolt (a host-only local skill); the 1Password 2password skill is retired.
+if "2password" in locked_skills | symlinked_skills:
+    fail("retired 2password skill is present in the skill lock or link manifest")
 metadata = json.loads((ROOT / "skills/managed-metadata.json").read_text())
 if metadata.get("grill-me", {}).get("disable-model-invocation") is not True:
     fail("grill-me must remain command-only")
@@ -221,7 +224,7 @@ if bin_entries != set(BIN_FILES):
 for name in (name for name in BIN_FILES if not name.endswith(".sh")):
     if not os.access(ROOT / "bin" / name, os.X_OK):
         fail(f"bin/{name} must be executable")
-HOST_ONLY_TOOL_TEXT = ("1Password", "2password", "op://", "/Users/", "darwin-rebuild")
+HOST_ONLY_TOOL_TEXT = ("deadbolt", "Deadbolt", "1Password", "2password", "op://", "/Users/", "darwin-rebuild")
 # An owner report path (a .md file under ~/.pi/artifacts) means nothing on another machine.
 OWNER_REPORT = re.compile(r"~/\.pi/artifacts/[^\s()`'\"]+\.md")
 shipped_code = [

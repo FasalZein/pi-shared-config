@@ -304,7 +304,7 @@ expect_rejection(
 )
 expect_rejection(
     "host-only text in a bin tool",
-    lambda root: (root / "bin/review-lint").write_text((root / "bin/review-lint").read_text() + "# reach 1Password through 2password\n"),
+    lambda root: (root / "bin/review-lint").write_text((root / "bin/review-lint").read_text() + "# read secrets with deadbolt\n"),
     "bin/review-lint names a host-only item",
 )
 # Shipped code must not cite owner reports or name private projects (stripped by the sync).
@@ -340,6 +340,15 @@ expect_rejection(
     "dangling skill link",
     lambda root: update_json(root / "skills/symlinks.json", lambda value: value["links"].__setitem__("folio", "../../../.agents/skills/folio")),  # type: ignore[index]
     "skill link folio -> ../../../.agents/skills/folio does not resolve on a fresh machine",
+)
+# Secrets moved from 1Password to Deadbolt: the 2password skill is retired.
+expect_rejection(
+    "retired 2password skill link",
+    lambda root: (
+        update_json(root / "skills/.skill-lock.json", lambda value: value["skills"].__setitem__("2password", {"source": "kitlangton/2password", "sourceType": "github", "sourceUrl": "https://github.com/kitlangton/2password.git", "skillPath": "skills/2password/SKILL.md", "skillFolderHash": "h"})),  # type: ignore[index]
+        update_json(root / "skills/symlinks.json", lambda value: value["links"].__setitem__("2password", "../../../.agents/skills/2password")),  # type: ignore[index]
+    ),
+    "retired 2password skill is present",
 )
 expect_rejection(
     "vendored skill also linked",
