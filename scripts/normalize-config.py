@@ -87,7 +87,7 @@ def canonical_extension(value: str) -> str | None:
 
 # Lines of the live AGENTS.md that describe this Mac or tools the repository does not ship.
 HOST_ONLY_AGENTS_LINES = (
-    "- 1Password:",
+    "- Secrets:",
     "- Missing CLI tool:",
     "Verified code:",
     "- Browser: `agent-browser` runs Lightpanda",
