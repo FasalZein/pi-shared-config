@@ -41,12 +41,15 @@ function piShellEnv(bin: string): Env {
 /** The call's result for a command that moved to the background; its text passes base64-scrub's redaction. */
 export async function handedOffResult(e: HandedOff, requested: boolean, timeout: number | undefined) {
 	const j = e.job;
-	const why = requested ? "Started in the background" : "Still running after 30 s: moved to the background";
+	const by = e.by ?? (requested ? "request" : "timer");
+	const why = by === "owner" ? "Moved to the background by the owner" : by === "request" ? "Started in the background" : "Still running after 30 s: moved to the background";
 	const seconds = (Date.now() - j.startedAt) / 1000;
 	const deadline = timeout === undefined ? "" : ` It is still stopped at your timeout of ${timeout} s, in ${Math.max(0, Math.round(timeout - seconds))} s.`;
-	const raw = `${e.tail ? e.tail + "\n\n" : ""}${why} as job ${j.id}. It has not finished. Log: ${j.logPath}\nA message arrives when it ends, and a warning if it writes nothing for 10 minutes.${deadline} Stop it with the jobs tool (action "stop", id "${j.id}").`;
-	const [text, tail] = await Promise.all([scrubJob(raw), scrubJob(e.tail)]);
-	const structuredContent = { output: tail.text, truncated: false, status: "running", job_id: j.id, log_path: j.logPath, wall_time_seconds: Math.round(seconds * 10) / 10 };
+	const raw = `${e.tail ? e.tail + "\n\n" : ""}${why} as job ${j.id}. It has not finished. Log: ${j.logPath}\nA message arrives when it ends, and a warning if it writes nothing for 10 minutes.${deadline} Only if your next step needs its result, wait for it with the jobs tool (action "wait", id "${j.id}"; in a script: await tools.jobs({ action: "wait", id: "${j.id}" })); otherwise go on and let the message arrive. Stop it with the jobs tool (action "stop", id "${j.id}").`;
+	const text = await scrubJob(raw);
+	// `output` carries the notice too: a codemode script sees only this object, and a script that prints `output`
+	// must not show a cut output with no word that the command is still running (seen in a session, 2026-12-14).
+	const structuredContent = { output: text.text, truncated: false, status: "running", job_id: j.id, log_path: j.logPath, wall_time_seconds: Math.round(seconds * 10) / 10 };
 	return { content: [{ type: "text" as const, text: text.text }], details: undefined, structuredContent };
 }
 
@@ -87,7 +90,7 @@ function optionalBoolean(description: string) {
 /** What the bash tool and its parameters say, in a session with hand-over on or off. */
 export const BASH_TEXTS = {
 	on: {
-		tail: " Optionally provide a timeout in seconds; without one the command has no time limit. A command still running after 30 seconds moves to the background and returns a job id; its end comes as a message, and a warning if it writes nothing for 10 minutes. A timeout you set still holds after the move. The jobs tool lists and stops background jobs.",
+		tail: " Optionally provide a timeout in seconds; without one the command has no time limit. A command still running after 30 seconds moves to the background and returns a job id; its end comes as a message, and a warning if it writes nothing for 10 minutes. A timeout you set still holds after the move; with a timeout of 30 seconds or less the command never moves and ends at the timeout. The jobs tool lists and stops background jobs; its action wait gives a job's result, but use it only when your next step needs that result (in a script: check the result's status, then await tools.jobs({ action: \"wait\", id: job_id })); otherwise go on and let the message arrive.",
 		timeout: "Timeout in seconds (optional; no limit when not set; it still holds after the command moves to the background)",
 		background: "Run in the background at once: return a job id and log path; a message arrives when it ends.",
 	},
@@ -115,7 +118,7 @@ export function describeBash(builtin: BashDefinition, seconds: number, handover:
 		...out,
 		properties: {
 			...out.properties,
-			status: { type: "string", description: '"running" when the command moved to the background' },
+			status: { type: "string", description: '"running" when the command moved to the background: it has not finished, output holds only what it wrote so far and the notice, and a message arrives when it ends. Do not run it again.' },
 			job_id: { type: "string", description: "Background job id, when it moved to the background" },
 			log_path: { type: "string", description: "The background job's full output" },
 		},

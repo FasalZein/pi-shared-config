@@ -10,8 +10,10 @@ import { closeSync, fstatSync, mkdirSync, openSync, readSync, rmSync } from "nod
 import { access } from "node:fs/promises";
 import { constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Effect, type JobActor, type JobContext, type JobSnapshot, type Phase, phaseOf, type StopBy, startJob } from "./machine.ts";
-import { ENGINE_KEY, type ExecOptions } from "./shared.ts";
+import { type Effect, type JobActor, type JobContext, type JobSnapshot, type Phase, phaseOf, type ReportBy, type StopBy, startJob } from "./machine.ts";
+import { ENGINE_KEY, ENGINE_VERSION, type ExecOptions } from "./shared.ts";
+import { readEnd } from "./logview.ts";
+import { age as fmtSeconds, howEnded } from "./view.ts";
 
 export type { ExecOptions } from "./shared.ts";
 export { isHandedOff } from "./shared.ts";
@@ -27,6 +29,12 @@ export const POLL_MS = 250;
 /** Tail size in messages and status: pi-async-bash's 20 lines / 2 KB (research finding 10). */
 export const TAIL_LINES = 20;
 export const TAIL_BYTES = 2048;
+/** The longest an ended wait result holds its job's end message (a delivery that never settles cannot hold it for ever). */
+export const HOLD_MAX_MS = 30_000;
+/** The most a tail (status, the hand-over text) reads of a log's end. */
+export const TAIL_READ_MAX = 1024 * 1024;
+/** The window lastLine reads at the end of a log (the jobs line under the input). */
+export const LAST_LINE_BYTES = 4096;
 /** One log read: 64 KiB, the chunk size of a pipe's data event that pi's own bash reads (review 1 Q2). */
 export const READ_CHUNK = 65_536;
 /** pi's bash timeout limit (dist/core/tools/bash.js MAX_TIMEOUT_MS, Node's largest timer delay). */
@@ -54,11 +62,31 @@ export interface JobView {
 	stoppedBy: StopBy | null;
 	lastOutputAt: number;
 	lingering: boolean;
-	/** Ended and its end message delivered (the machine's ended.reported); false while the message is held. */
+	/** Ended and its result given to the model (the machine's ended.reported): by its end message, a wait or a status. */
 	reported: boolean;
+	reportedBy: ReportBy | null;
+	/**
+	 * Phase foreground only (a bash call waits for it): when the call moves to the background by itself (engine
+	 * clock; its start for a call with background: true, which moves at once), or null when it never moves by itself
+	 * (its own timeout comes first). moveToBackground moves it at once.
+	 */
+	autoMoveAt: number | null;
+	/** When the call's own timeout stops it (engine clock), or null without one; it holds in the background too. */
+	timeoutAt: number | null;
 }
-/** A message sink: true when pi took the message (the agent was idle); false keeps it for the next flush. */
-export type Sink = (m: Message) => boolean | Promise<boolean>;
+/**
+ * What a wait gives its deliver callback: the ended job, the job still running at the bound, a cancelled wait, or
+ * an unknown id (see Engine.wait for the hold and the report).
+ */
+export type WaitResult = { kind: "ended"; job: JobView } | { kind: "running"; job: JobView } | { kind: "aborted"; job: JobView } | { kind: "unknown" };
+/**
+ * A message sink: true when the message is handled (pi took it), false keeps it for the next flush. For an end
+ * message, an async sink calls `claim()` synchronously right before it hands the message to pi: claim makes the
+ * job's one report (REPORTED by message) and returns false when a wait or a status reported it during the sink's
+ * await; then the sink sends nothing and returns true. A sink that does not call claim is claimed for after it
+ * returns true (a synchronous sink, as the tests use).
+ */
+export type Sink = (m: Message, claim: () => boolean) => boolean | Promise<boolean>;
 type Handle = { unref?: () => void } | number | undefined;
 export interface Timers {
 	setTimeout(f: () => void, ms: number): Handle;
@@ -79,6 +107,8 @@ export interface EngineOptions {
 	handoffMs?: number;
 	quietMs?: number;
 	killGraceMs?: number;
+	/** How long an ended wait result may hold the job's end message before it is released anyway (HOLD_MAX_MS). */
+	holdMaxMs?: number;
 	pollMs?: number;
 	now?: () => number;
 	/** Group signal; the tests count calls through it. */
@@ -94,10 +124,13 @@ export type ExecResult = { exitCode: number };
 export class HandedOff extends Error {
 	readonly job: JobView;
 	readonly tail: string;
-	constructor(job: JobView, tail: string) {
+	/** timer: the 30 s budget; request: background: true; owner: moveToBackground (the owner's key). */
+	readonly by: "timer" | "request" | "owner";
+	constructor(job: JobView, tail: string, by: "timer" | "request" | "owner" = "timer") {
 		super("handed-off:" + job.id);
 		this.job = job;
 		this.tail = tail;
+		this.by = by;
 	}
 }
 
@@ -129,10 +162,6 @@ export function signalExitCode(signal: string | null): number {
 	return signal ? 128 + (osConstants.signals[signal as keyof typeof osConstants.signals] ?? 0) : 1;
 }
 
-const fmtSeconds = (ms: number) => {
-	const s = Math.max(0, Math.round(ms / 1000));
-	return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
-};
 
 const realTimers: Timers = {
 	setTimeout: (f, ms) => setTimeout(f, ms),
@@ -154,6 +183,14 @@ interface Live {
 	onData?: (data: Buffer) => void;
 	exited: Promise<void>;
 	resolveExited: () => void;
+	/** While a bash call waits in the foreground with hand-over: moves it now (moveToBackground). */
+	moveNow?: () => void;
+	autoMoveAt: number | null;
+	timeoutAt: number | null;
+	/** Waits on this job: each gets the end (with whether its wait made the report). */
+	waiters: Set<() => void>;
+	/** Ended wait results not yet reported or released: the end message waits for them (flush). */
+	holds: number;
 }
 
 export class Engine {
@@ -163,6 +200,9 @@ export class Engine {
 	handoffMs: number;
 	quietMs: number;
 	killGraceMs: number;
+	holdMaxMs: number;
+	/** The engine's surface version (shared.ts ENGINE_VERSION); an engine without it is version 1. compat.ts reads it. */
+	readonly version = ENGINE_VERSION;
 	pollMs: number;
 	private now: () => number;
 	private sig: (pid: number, sig: NodeJS.Signals) => void;
@@ -182,6 +222,7 @@ export class Engine {
 		this.handoffMs = o.handoffMs ?? HANDOFF_MS;
 		this.quietMs = o.quietMs ?? QUIET_MS;
 		this.killGraceMs = o.killGraceMs ?? KILL_GRACE_MS;
+		this.holdMaxMs = o.holdMaxMs ?? HOLD_MAX_MS;
 		this.pollMs = o.pollMs ?? POLL_MS;
 		this.now = o.now ?? Date.now;
 		this.t = o.timers ?? realTimers;
@@ -235,16 +276,23 @@ export class Engine {
 						this.pending.shift();
 						continue;
 					}
+					// A wait or a status gave the model this job's result already: its end message is not sent.
+					if (p.m.kind === "ended" && p.live.actor.getSnapshot().matches({ ended: "reported" })) {
+						this.pending.shift();
+						continue;
+					}
+					// A wait's result is on its way to the model: its report(…) decides, then flushes again.
+					if (p.m.kind === "ended" && p.live.holds > 0) break;
 					let ok = false;
 					try {
-						ok = await this.sink(p.m);
+						ok = await this.sink(p.m, () => this.claim(p.live, "message"));
 					} catch {
 						ok = false;
 					}
 					if (!ok) break;
 					this.pending.shift();
-					// REPORTED follows a real delivery only (review 1 P1 1, parent decision 10).
-					if (p.m.kind === "ended") p.live.actor.send({ type: "REPORTED", at: this.now() });
+					// REPORTED follows a real delivery only (review 1 P1 1, parent decision 10); a no-op when the sink claimed.
+					if (p.m.kind === "ended") this.claim(p.live, "message");
 				}
 			} while (this.flushAgain);
 		} finally {
@@ -257,18 +305,135 @@ export class Engine {
 	}
 
 	list(): JobView[] {
-		return [...this.jobs.values()].map((l) => this.view(l.actor.getSnapshot()));
+		return [...this.jobs.values()].map((l) => this.view(l));
 	}
 	get(id: string): JobView | undefined {
 		const l = this.jobs.get(id);
-		return l && this.view(l.actor.getSnapshot());
+		return l && this.view(l);
+	}
+	/** The bash calls of this pi process that wait in the foreground now (for the owner's key and its display). */
+	foreground(): JobView[] {
+		return this.list().filter((j) => j.phase === "foreground");
+	}
+
+	/** The job's one report: REPORTED by `by` through the machine. True when this call made it (the job was ended and unreported). */
+	private claim(l: Live, by: ReportBy): boolean {
+		if (!l.actor.getSnapshot().matches({ ended: "pending" })) return false;
+		l.actor.send({ type: "REPORTED", at: this.now(), by });
+		return true;
+	}
+	/**
+	 * jobs status: an ended job whose end message is still held counts as reported by the status (it shows the exit
+	 * and the last lines; pi-async-bash's rule), so the message is not sent. True when the status made the report.
+	 */
+	claimByStatus(id: string): boolean {
+		const l = this.jobs.get(id);
+		return l ? this.claim(l, "status") : false;
+	}
+
+	/**
+	 * Hold the job's end message (flush skips it) until the returned release, or HOLD_MAX_MS at most. Only wait()
+	 * takes a hold, and releases it in its own finally.
+	 */
+	private hold(l: Live): () => void {
+		l.holds++;
+		let done = false;
+		let timer: Handle;
+		const release = () => {
+			if (done) return;
+			done = true;
+			if (timer !== undefined) this.t.clearTimeout(timer);
+			l.holds--;
+			if (l.holds === 0) queueMicrotask(() => void this.flush());
+		};
+		timer = this.t.setTimeout(release, this.holdMaxMs);
+		unref(timer);
+		return release;
+	}
+	/**
+	 * Wait up to `ms` for the job's end, then hand the result to `deliver`, which gives it to the model and says
+	 * whether it got there (false: the call was aborted, or the log could not be read). Ended within the bound (or
+	 * before the call): kind "ended"; from the end until deliver settles (HOLD_MAX_MS at most) the job's end message
+	 * is held, and a delivered result makes the job's one report (claimed), so a wait cancelled in between leaves the
+	 * end message to go out (review of jobs-wait, P2). The hold is released in this function's finally, so no caller
+	 * can keep it. The bound first: kind "running". The signal (Escape, the end of a codemode script) ends the wait,
+	 * never the job; a wait never touches the job's timers. Several waits on one job all get the end; the first
+	 * delivered claims it.
+	 */
+	async wait(id: string, ms: number, signal: AbortSignal | undefined, deliver: (r: WaitResult) => boolean | Promise<boolean>): Promise<{ result: WaitResult; claimed: boolean }> {
+		const l = this.jobs.get(id);
+		if (!l) {
+			const result: WaitResult = { kind: "unknown" };
+			await deliver(result);
+			return { result, claimed: false };
+		}
+		const { result, release } = await this.waitFor(l, ms, signal);
+		try {
+			const ok = await deliver(result);
+			return { result, claimed: result.kind === "ended" && ok && this.claim(l, "wait") };
+		} finally {
+			release?.();
+		}
+	}
+	/** The wait itself: an ended result comes with its hold, taken in the same step as the end (before the message's flush). */
+	private waitFor(l: Live, ms: number, signal?: AbortSignal): Promise<{ result: WaitResult; release?: () => void }> {
+		const s = l.actor.getSnapshot();
+		if (s.matches("ended") || s.matches("done")) return Promise.resolve({ result: { kind: "ended", job: this.view(l) }, release: this.hold(l) });
+		return new Promise((resolve) => {
+			let timer: Handle;
+			const finish = (r: { result: WaitResult; release?: () => void }) => {
+				l.waiters.delete(onEnd);
+				if (timer !== undefined) this.t.clearTimeout(timer);
+				signal?.removeEventListener("abort", onAbort);
+				resolve(r);
+			};
+			const onEnd = () => finish({ result: { kind: "ended", job: this.view(l) }, release: this.hold(l) });
+			const onAbort = () => finish({ result: { kind: "aborted", job: this.view(l) } });
+			if (signal?.aborted) return resolve({ result: { kind: "aborted", job: this.view(l) } });
+			l.waiters.add(onEnd);
+			signal?.addEventListener("abort", onAbort, { once: true });
+			timer = this.t.setTimeout(() => finish({ result: { kind: "running", job: this.view(l) } }), ms);
+			unref(timer);
+		});
+	}
+
+	/**
+	 * The owner's "move to the background now": every bash call of this pi process that waits in the foreground
+	 * hands over at once, as at the 30 s budget (same job, its own timeout still holds), also one that would never
+	 * move by itself. A command that ended in the same instant reports in the foreground. Returns the ids moved;
+	 * empty when nothing waited in the foreground or hand-over is off (print runs, child agents).
+	 */
+	moveToBackground(): string[] {
+		if (!this.handoffEnabled) return [];
+		const moved: string[] = [];
+		for (const [id, l] of this.jobs) {
+			if (!l.moveNow || phaseOf(l.actor.getSnapshot()) !== "foreground") continue;
+			l.moveNow();
+			if (l.actor.getSnapshot().context.handedOffAt !== null) moved.push(id);
+		}
+		return moved;
 	}
 	running(): JobView[] {
 		return this.list().filter((j) => j.phase === "background" || j.phase === "quiet" || j.phase === "stopping");
 	}
 	tail(id: string, lines = TAIL_LINES, bytes = TAIL_BYTES): string {
 		const l = this.jobs.get(id);
-		return l ? tailOf(readLog(l.actor.getSnapshot().context.logPath, 64 * bytes), lines, bytes) : "";
+		// At most TAIL_READ_MAX bytes of the log's end, whatever lines a status asks for (no whole-file read).
+		return l ? tailOf(readLog(l.actor.getSnapshot().context.logPath, Math.min(64 * bytes, TAIL_READ_MAX)), lines, bytes) : "";
+	}
+	/**
+	 * The job's last output line that has text, from at most the last LAST_LINE_BYTES of its log, raw (the caller
+	 * redacts and strips control sequences); a progress bar's line counts. "" for an unknown job or no output.
+	 */
+	lastLine(id: string): string {
+		const l = this.jobs.get(id);
+		if (!l) return "";
+		const lines = readLog(l.actor.getSnapshot().context.logPath, LAST_LINE_BYTES).split("\n");
+		for (let i = lines.length - 1; i >= 0; i--) {
+			const parts = lines[i].split("\r").filter((p) => p.trim() !== "");
+			if (parts.length) return parts[parts.length - 1];
+		}
+		return "";
 	}
 	/** Resolves when the job's process has exited (at once for an unknown id). */
 	whenExited(id: string): Promise<void> {
@@ -341,7 +506,7 @@ export class Engine {
 		const exited = new Promise<void>((r) => {
 			resolveExited = r;
 		});
-		const live = { offset: 0, exited, resolveExited, onData: o.onData, readFd: openSync(logPath, "r") } as Live;
+		const live = { offset: 0, exited, resolveExited, onData: o.onData, readFd: openSync(logPath, "r"), autoMoveAt: null, timeoutAt: null, waiters: new Set(), holds: 0 } as unknown as Live;
 		live.actor = startJob({ id, command: o.label ?? command, cwd, logPath, pid, startedAt: this.now() }, (e, ctx) => this.effect(live, e, ctx));
 		this.jobs.set(id, live);
 		live.actor.subscribe(() => {
@@ -358,6 +523,9 @@ export class Engine {
 			live.readFd = undefined;
 			// The shell led the group; a member it started may run on (review 1 P2 engine.ts:348).
 			live.actor.send({ type: "EXIT", code, signal, at: this.now(), lingering: this.groupAlive(pid) });
+			// A wait in progress gets the end in this same step and holds the end message the machine just queued
+			// (flushed on a later microtask) until its result reaches the model or is dropped.
+			for (const f of [...live.waiters]) f();
 			live.resolveExited();
 		});
 
@@ -368,6 +536,8 @@ export class Engine {
 			let handTimer: Handle;
 			const cleanup = () => {
 				settled = true;
+				live.moveNow = undefined;
+				live.autoMoveAt = null;
 				if (handTimer !== undefined) this.t.clearTimeout(handTimer);
 				o.signal?.removeEventListener("abort", onAbort);
 			};
@@ -385,18 +555,32 @@ export class Engine {
 			o.signal?.addEventListener("abort", onAbort, { once: true });
 			// An abort before the listener existed (as pi's own local operations check after their spawn).
 			if (o.signal?.aborted) onAbort();
-			const handOff = () => {
+			const handOff = (by: "timer" | "request" | "owner" = "timer") => {
 				if (settled || phaseOf(live.actor.getSnapshot()) !== "foreground") return;
 				live.actor.send({ type: "HANDOFF", at: this.now() });
 				cleanup();
 				live.onData = undefined;
 				const v = this.get(id);
 				if (!v) return reject(new Error("job vanished"));
-				reject(new HandedOff(v, this.tail(id)));
+				reject(new HandedOff(v, this.tail(id), by));
 			};
-			if (o.background && o.handoff) this.t.setImmediate(handOff);
-			else if (o.handoff) handTimer = this.t.setTimeout(handOff, this.handoffMs);
+			// A call whose own timeout is not later than the hand-over time never moves: it would be killed in the
+			// instant of the move, and one plain timeout would come back as a job and then as an end message
+			// (seen 2026-12-14 with timeout 30). It ends in the foreground, as pi's own bash reports a timeout.
+			const endsFirst = timeoutMs !== undefined && timeoutMs <= this.handoffMs;
+			if (o.background && o.handoff) {
+				// It moves at once (on the next turn of the event loop): the truth for the display is its start.
+				live.autoMoveAt = live.actor.getSnapshot().context.startedAt;
+				this.t.setImmediate(() => handOff("request"));
+			}
+			else if (o.handoff && !endsFirst) {
+				handTimer = this.t.setTimeout(() => handOff("timer"), this.handoffMs);
+				live.autoMoveAt = live.actor.getSnapshot().context.startedAt + this.handoffMs;
+			}
+			// The owner's key moves any call with hand-over, also one whose timeout comes first (it still holds after).
+			if (o.handoff) live.moveNow = () => handOff("owner");
 			if (timeoutMs !== undefined) {
+				live.timeoutAt = live.actor.getSnapshot().context.startedAt + timeoutMs;
 				// The call's own deadline holds in the background too (parent decision 7); it stops the job.
 				timeoutTimer = this.t.setTimeout(() => {
 					if (!settled) reason = "timeout";
@@ -463,7 +647,7 @@ export class Engine {
 			const text = `Background job ${c.id} has written no output for ${fmtSeconds(now - c.lastOutputAt)} (still running, started ${fmtSeconds(now - c.startedAt)} ago).\nCommand: ${c.command}\nLog: ${c.logPath}\nLast lines:\n${tail || "(no output)"}\nCheck it, or stop it with the jobs tool (action "stop", id "${c.id}").`;
 			return { kind, id: c.id, at: now, text, details };
 		}
-		const how = c.stoppedBy ? `stopped by ${c.stoppedBy}` + (c.exitSignal ? ` (${c.exitSignal})` : "") : c.exitCode !== null ? `exit code ${c.exitCode}` : `killed by ${c.exitSignal}`;
+		const how = howEnded(c, "model");
 		const group = c.lingering
 			? `\nIts shell ended, but processes of its group (pgid ${c.pid}) still run; env-wrap's session jobs stop them when pi quits, or stop them now with: kill -TERM -- -${c.pid}`
 			: "";
@@ -471,28 +655,17 @@ export class Engine {
 		return { kind, id: c.id, at: now, text, details };
 	}
 
-	private view(s: JobSnapshot): JobView {
+	private view(l: Live): JobView {
+		const s: JobSnapshot = l.actor.getSnapshot();
 		const c = s.context;
-		return { id: c.id, command: c.command, cwd: c.cwd, logPath: c.logPath, pid: c.pid, phase: phaseOf(s), startedAt: c.startedAt, endedAt: c.endedAt, exitCode: c.exitCode, exitSignal: c.exitSignal, stoppedBy: c.stoppedBy, lastOutputAt: c.lastOutputAt, lingering: c.lingering, reported: s.matches({ ended: "reported" }) };
+		return {
+			reportedBy: c.reportedBy,
+			autoMoveAt: phaseOf(s) === "foreground" ? l.autoMoveAt : null, timeoutAt: l.timeoutAt ?? null, id: c.id, command: c.command, cwd: c.cwd, logPath: c.logPath, pid: c.pid, phase: phaseOf(s), startedAt: c.startedAt, endedAt: c.endedAt, exitCode: c.exitCode, exitSignal: c.exitSignal, stoppedBy: c.stoppedBy, lastOutputAt: c.lastOutputAt, lingering: c.lingering, reported: s.matches({ ended: "reported" }) };
 	}
 }
 
-function readLog(path: string, maxBytes: number): string {
-	try {
-		const fd = openSync(path, "r");
-		try {
-			const size = fstatSync(fd).size;
-			const len = Math.min(size, maxBytes);
-			const buf = Buffer.alloc(len);
-			readSync(fd, buf, 0, len, size - len);
-			return buf.toString("utf8");
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		return "";
-	}
-}
+/** The log's last maxBytes, read at their position ("" when it cannot be read). */
+const readLog = (path: string, maxBytes: number): string => readEnd(path, maxBytes).text;
 
 /** Records and logs of this pi process: $TMPDIR/pi-background-runs/<pi pid>/ (mode 0700, logs 0600). */
 export const runsRoot = () => join(tmpdir(), "pi-background-runs");

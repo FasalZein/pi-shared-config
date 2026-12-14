@@ -77,10 +77,17 @@
       "marker": "extensions/background-runs/index.ts",
       "extensionDir": "background-runs",
       "extensionFiles": [
+        "background-runs/compat.ts",
+        "background-runs/deps.ts",
         "background-runs/engine.ts",
         "background-runs/index.ts",
+        "background-runs/logview.ts",
         "background-runs/machine.ts",
-        "background-runs/shared.ts"
+        "background-runs/panel-machine.ts",
+        "background-runs/panel.ts",
+        "background-runs/render.ts",
+        "background-runs/shared.ts",
+        "background-runs/view.ts"
       ]
     }
   },

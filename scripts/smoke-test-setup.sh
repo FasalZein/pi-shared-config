@@ -680,6 +680,28 @@ cp "$SYNC_REPO/package.json" "$LIVE_AGENT/package.json"
 # The live core.ts cites an owner report; the sync removes the citation.
 sed -i '' 's#owner rule 2026-11-17T13:16Z:#owner rule 2026-11-17T13:16Z (~/.pi/artifacts/x/owner-rules.md):#' "$LIVE_AGENT/extensions/env-wrap/core.ts"
 grep -q 'artifacts/x/owner-rules.md' "$LIVE_AGENT/extensions/env-wrap/core.ts"
+# The live secrets.ts has a default list path and host-specific comments; the sync ships the repository form
+# (no default list, general comments, no unused imports).
+python3 - "$LIVE_AGENT/extensions/env-wrap/secrets.ts" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+shipped = 'export const secretNamesFile = (): string => process.env[SECRET_NAMES_FILE_VAR] || "";'
+start = text.index("/**\n * The login secrets list:")
+end = text.index(shipped) + len(shipped)
+live = ("/**\n * The login secrets list: the file ~/Dev/example/names.env of this host.\n"
+        " * Its lines are NAME=<reference>.\n */\n"
+        'export const secretNamesFile = (): string => process.env[SECRET_NAMES_FILE_VAR] || join(homedir(), "Dev/example/names.env");')
+text = text[:start] + live + text[end:]
+general = "(secretNamesFile: every name on it, whatever its ending)."
+assert general in text
+text = text.replace(general, "(secretNamesFile: every name this host loads into\n * the env, whatever its ending; owner request 2000-01-01 after EXAMPLE_VAR, a name\n * (made up) printed somewhere).", 1)
+anchor = 'import { type BigIntStats'
+text = text.replace(anchor, 'import { homedir } from "node:os";\nimport { join } from "node:path";\n' + anchor, 1)
+open(path, "w").write(text)
+PY
+grep -q 'Dev/example/names.env' "$LIVE_AGENT/extensions/env-wrap/secrets.ts"
+grep -q 'owner request 2000-01-01' "$LIVE_AGENT/extensions/env-wrap/secrets.ts"
 for tool in $(list binFiles); do
   mkdir -p "$(dirname "$LIVE_AGENT/bin/$tool")"
   { [ "$tool" = wt ] && printf '# Approved proposal: ~/.pi/artifacts/parent/x.md\n'; cat "$SYNC_REPO/bin/$tool"; } > "$LIVE_AGENT/bin/$tool"
@@ -801,7 +823,8 @@ for skill in $(list vendoredSkills); do
   cmp "$LIVE_AGENT/skills/$skill/live-sync-marker" "$SYNC_REPO/skills/$skill/live-sync-marker"
 done
 cmp "$LIVE_AGENT/extensions/pi-tps.ts" "$SYNC_REPO/extensions/pi-tps.ts"
-for file in env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts lib/env.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts; do
+# env-wrap/secrets.ts is compared with the repository form below (the sync rewrites its login secrets list).
+for file in env-wrap/index.ts env-wrap/jobs.ts env-wrap/apply-cached.ts lib/env.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts; do
   cmp "$LIVE_AGENT/extensions/$file" "$SYNC_REPO/extensions/$file"
 done
 # shell-guard.ts ships as it is; env-wrap and ts-gate import the real file.
@@ -818,6 +841,7 @@ done
 test ! -e "$SYNC_REPO/bin/heavy"
 ! grep -q 'artifacts/x/owner-rules.md' "$SYNC_REPO/extensions/env-wrap/core.ts"
 grep -q 'owner rule 2026-11-17T13:16Z:' "$SYNC_REPO/extensions/env-wrap/core.ts"
+cmp "$REPO_DIR/extensions/env-wrap/secrets.ts" "$SYNC_REPO/extensions/env-wrap/secrets.ts"
 test ! -e "$SYNC_REPO/bin/agent-browser"
 cmp "$LIVE_AGENT/extensions/skill-gate.ts" "$SYNC_REPO/extensions/skill-gate.ts"
 cmp "$LIVE_AGENT/extensions/eko24ive-pi-ask.json" "$SYNC_REPO/extensions/eko24ive-pi-ask.json"
@@ -901,6 +925,12 @@ printf 'old pibg\n' > "$RUNS_HOME/.pi/agent/bin/pibg"
 HOME="$RUNS_HOME" PI_AGENT_DIR="$RUNS_HOME/.pi/agent" INSTALL_PI_PACKAGES=false INSTALL_CONFIG_DEPENDENCIES=false \
   RESTORE_MANAGED_SKILLS=false bash "$SYNC_REPO/setup.sh" >/dev/null
 test -x "$RUNS_HOME/.pi/agent/bin/pibg"
-test -f "$RUNS_HOME/.pi/agent/extensions/background-runs/index.ts"
+for file in $(list background runs extensionFiles); do
+  test -f "$RUNS_HOME/.pi/agent/extensions/$file" || { echo "setup did not install extensions/$file" >&2; exit 1; }
+done
+# Every file of the live background-runs folder is on the list (the panel, the line and the compat layer import each other).
+for file in "$SYNC_REPO"/extensions/background-runs/*.ts; do
+  list background runs extensionFiles | grep -qx "background-runs/$(basename "$file")" || { echo "background-runs/$(basename "$file") ships but is not listed" >&2; exit 1; }
+done
 
 echo "Isolated setup, normalization, and live-sync smoke tests passed."

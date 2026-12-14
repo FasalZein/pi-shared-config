@@ -1104,7 +1104,9 @@ export const JOB_TAIL = {
 } satisfies Record<SessionKind, string>;
 const NOTE_BACKGROUND = (job: string, kind: SessionKind) =>
 	"shell-guard note: `" + job + " &` runs in the background and nothing in this command waits for it; " + JOB_TAIL[kind];
-const NOTE_POLL = (loop: string, kind: SessionKind) => "shell-guard note: this `" + loop + "` loop sleeps to poll; " + JOB_TAIL[kind];
+/** Where background runs exist, the poll note names the way to wait for a result: jobs action wait (owner decision 2026-12-14). */
+export const POLL_WAIT = " When the next step needs its result, wait with the jobs tool (action `wait`, id) instead of a loop.";
+const NOTE_POLL = (loop: string, kind: SessionKind) => "shell-guard note: this `" + loop + "` loop sleeps to poll; " + JOB_TAIL[kind] + (kind === "background" ? POLL_WAIT : "");
 /** Loop conditions that wait for a server to answer: it never ends, so a job's end does not fit there. */
 const READINESS = new Set(["curl", "wget", "nc", "pg_isready", "redis-cli", "mysqladmin"]);
 const NOTE_DEVENV = (prefix: string) =>

@@ -25,11 +25,19 @@ import {
 	hasSecretAssignment,
 	listProcessEnvs,
 	MIN_SECRET_CHARS,
+	PROCESS_LISTING,
+	type SecretNamePolicy,
 	SecretValues,
 	scrubSecrets,
 	scrubSecretsDeep,
+	secretNamePolicy,
+	secretValuesFor,
 	someString,
 } from "./env-wrap/secrets.ts";
+
+/** The env of every process of this user, as secret-named pairs under the given name rule. */
+type ListEnvs = (policy: SecretNamePolicy) => Promise<Iterable<readonly [string, string]>>;
+const listAll: ListEnvs = (policy) => listProcessEnvs(PROCESS_LISTING, policy);
 
 const MIN_RUN_CHARS = 4096;
 const CHARS_PER_KB = 1024;
@@ -104,21 +112,23 @@ export function scrubResult(event: Event, values: SecretValues = currentSecretVa
  * daemon), so it first lists the env of every process of this user and adds
  * those values; a result without one starts no process. When the listing
  * fails, that result gets its assignment values replaced by name and one note
- * line. No cache: each such result runs one listing.
+ * line. No cache: each such result runs one listing. One secret-name rule
+ * (one list revision) decides the whole result, across the listing's await.
  */
-export async function scrubToolResult(event: Event, listEnvs: () => Promise<Iterable<readonly [string, string]>> = listProcessEnvs): Promise<ToolResultEventResult | undefined> {
+export async function scrubToolResult(event: Event, listEnvs: ListEnvs = listAll): Promise<ToolResultEventResult | undefined> {
+	const policy = secretNamePolicy();
 	const texts = event.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-	if (!someString([texts, event.structuredContent, event.details], hasSecretAssignment)) return scrubResult(event);
+	if (!someString([texts, event.structuredContent, event.details], (s) => hasSecretAssignment(s, policy))) return scrubResult(event, secretValuesFor(policy));
 	let listed: Iterable<readonly [string, string]>;
 	try {
-		listed = await listEnvs();
+		listed = await listEnvs(policy);
 	} catch (err) {
-		const patch: ToolResultEventResult = scrubResult(event, currentSecretValues(), true) ?? {};
+		const patch: ToolResultEventResult = scrubResult(event, secretValuesFor(policy), true) ?? {};
 		patch.content = [...(patch.content ?? event.content), { type: "text", text: listingFailedNote(err) }];
 		if (patch.structuredContent === undefined && event.structuredContent !== undefined) patch.structuredContent = event.structuredContent;
 		return patch;
 	}
-	return scrubResult(event, currentSecretValues(process.env, listed));
+	return scrubResult(event, secretValuesFor(policy, process.env, listed));
 }
 
 type JobDetails = ToolResultEvent["details"];
@@ -149,7 +159,7 @@ export function scrubJobSync(text: string): string {
 
 // pi wiring: event plumbing only below.
 
-export default function base64Scrub(pi: ExtensionAPI, listEnvs?: () => Promise<Iterable<readonly [string, string]>>) {
+export default function base64Scrub(pi: ExtensionAPI, listEnvs?: ListEnvs) {
 	pi.on("tool_result", async (event) => {
 		try {
 			return await scrubToolResult(event, listEnvs);
