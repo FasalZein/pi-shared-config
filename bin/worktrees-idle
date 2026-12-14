@@ -16,7 +16,10 @@ set -u
 . "$(dirname "$0")/lib/worktree-procs.sh"
 repo=.; stop=0
 for a in "$@"; do case "$a" in --stop) stop=1;; *) repo=$a;; esac; done
-top=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's|/\.git$||') || { echo "not a git repo: $repo" >&2; exit 2; }
+# Two steps: in a pipe, sed's status would hide the rev-parse failure. An empty
+# $repo or $top makes `git -C ""` use the current directory's repo: refused.
+top=$([ -n "$repo" ] && git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "not a git repo: $repo" >&2; exit 2; }
+top=${top%/.git}
 date -u +%Y-%m-%dT%H:%M:%SZ
 wt_snapshot
 printf "%-8s %-9s %s\n" STATE SERVICES PATH

@@ -61,10 +61,6 @@
       "purpose": "Secret name filter for env-wrap and base64-scrub"
     },
     {
-      "path": "extensions/env-wrap/shell-segments.ts",
-      "purpose": "Command parser for env-wrap and ts-gate, extracted from the live shell-guard.ts"
-    },
-    {
       "path": "extensions/env-wrap/apply-cached.ts",
       "purpose": "Helper that env-wrap runs to apply a cached environment"
     },
@@ -107,6 +103,70 @@
     {
       "path": "bin/lib/issue-update.sh",
       "purpose": "Record store helpers for issue-update"
+    },
+    {
+      "path": "extensions/shell-guard.ts",
+      "purpose": "Shell command guard: blocks destructive or policy-breaking bash commands and parses commands for env-wrap, ts-gate and approval-notes"
+    },
+    {
+      "path": "extensions/approval-notes.ts",
+      "purpose": "Report-only notes at a git push: unapproved push and one-way-door paths (reads docs/one-way-doors.json)"
+    },
+    {
+      "path": "extensions/run-clock.ts",
+      "purpose": "Shows a sub-agent its run clock and time budget (reads the pi-subagents timeout variables)"
+    },
+    {
+      "path": "agent-path/grep",
+      "purpose": "grep swap for agents' bash calls: a recursive grep lists candidate files with rg first; env-wrap puts agent-path on PATH (needs rg; falls back to grep)"
+    },
+    {
+      "path": "extensions/background-runs/index.ts",
+      "purpose": "Background runs: named background jobs of a session, shipped when it lands in the live setup (needs xstate); bin/pibg stays"
+    },
+    {
+      "path": "extensions/background-runs/engine.ts",
+      "purpose": "Background runs job engine"
+    },
+    {
+      "path": "extensions/background-runs/machine.ts",
+      "purpose": "Background runs job state machine (XState 5)"
+    },
+    {
+      "path": "extensions/background-runs/shared.ts",
+      "purpose": "Background runs shared types"
+    },
+    {
+      "path": "bin/proto-serve",
+      "purpose": "Serves a design prototype folder on 127.0.0.1 and opens it (needs bun; runs its server through pibg; tailscale share and moshi-hook push are optional: --no-share, --no-push)"
+    },
+    {
+      "path": "bin/lib/proto-serve/cli.ts",
+      "purpose": "proto-serve module"
+    },
+    {
+      "path": "bin/lib/proto-serve/folder.ts",
+      "purpose": "proto-serve module"
+    },
+    {
+      "path": "bin/lib/proto-serve/guard.ts",
+      "purpose": "proto-serve module"
+    },
+    {
+      "path": "bin/lib/proto-serve/host.ts",
+      "purpose": "proto-serve module"
+    },
+    {
+      "path": "bin/lib/proto-serve/lifecycle.ts",
+      "purpose": "proto-serve module"
+    },
+    {
+      "path": "bin/lib/proto-serve/server.ts",
+      "purpose": "proto-serve module"
+    },
+    {
+      "path": "bin/lib/proto-serve/sys.ts",
+      "purpose": "proto-serve module"
     }
   ]
 }

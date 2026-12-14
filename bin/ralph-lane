@@ -34,7 +34,7 @@ case "${1:-}" in -h|--help|help) usage; exit 0;; esac
 start=0
 if [ "${1:-}" = --start ]; then start=1; shift; fi
 [ $# -ge 1 ] && [ $# -le 2 ] || { usage >&2; exit 2; }
-bundle=$1; repo=${2:-.}
+bundle=$1; repo=${2-.}; [ -n "$repo" ] || die "not a git repo: "
 [ -f "$bundle" ] || die "no bundle file: $bundle"
 bundle=$(cd "$(dirname "$bundle")" && pwd)/$(basename "$bundle")
 command -v jq >/dev/null || die "jq is required"

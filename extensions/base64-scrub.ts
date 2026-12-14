@@ -1,5 +1,5 @@
 /**
- * Base64 scrub (pi-agent-config#26, spec F23, decisions W28, W19, W35).
+ * Base64 scrub (spec F23, decisions W28, W19, W35).
  *
  * A model-issued tool result whose text holds a base64 run of at least 4 KB
  * gets that run replaced by the Appendix B6 placeholder. Base64 costs about
@@ -119,6 +119,32 @@ export async function scrubToolResult(event: Event, listEnvs: () => Promise<Iter
 		return patch;
 	}
 	return scrubResult(event, currentSecretValues(process.env, listed));
+}
+
+type JobDetails = ToolResultEvent["details"];
+const joined = (blocks: ToolResultEvent["content"]) => blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+/**
+ * Background runs (docs/specs/background-runs.md): job text that reaches the model or the screen outside a tool
+ * result (the end message, the quiet warning) or inside one when this extension is not loaded (the hand-over
+ * result, the jobs tool) gets the same scrub as a tool result: scrubToolResult on a one-block result. Fails
+ * closed: a scrub error replaces the text by the note and drops the details.
+ */
+export async function scrubJob(text: string, details?: JobDetails): Promise<{ text: string; details: JobDetails }> {
+	try {
+		const patch = await scrubToolResult({ content: [{ type: "text", text }], structuredContent: undefined, details });
+		return { text: patch?.content ? joined(patch.content) : text, details: patch && "details" in patch ? patch.details : details };
+	} catch (err) {
+		return { text: scrubFailedNote(err), details: undefined };
+	}
+}
+/** The same scrub without the process listing, for text drawn on the screen each second (the /jobs panel). */
+export function scrubJobSync(text: string): string {
+	try {
+		const patch = scrubResult({ content: [{ type: "text", text }], structuredContent: undefined, details: undefined });
+		return patch?.content ? joined(patch.content) : text;
+	} catch (err) {
+		return scrubFailedNote(err);
+	}
 }
 
 // pi wiring: event plumbing only below.

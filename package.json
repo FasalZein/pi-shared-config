@@ -9,5 +9,8 @@
     "@oxlint/plugins": "1.79.0",
     "oxlint": "1.79.0"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "xstate": "5.33.4"
+  }
 }

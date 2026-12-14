@@ -1,0 +1,221 @@
+{
+  "_comment": "The one place for every list of shipped and left-out items. sync-from-live.sh, normalize-config.py, check-config.py, setup.sh and smoke-test-setup.sh read it.",
+  "agents": [
+    "architect",
+    "design-builder",
+    "design",
+    "formal-verifier",
+    "github",
+    "researcher-baseline",
+    "researcher",
+    "reviewer",
+    "scout",
+    "worker"
+  ],
+  "retiredAgents": [
+    "linear",
+    "forge",
+    "cleaner",
+    "hardener"
+  ],
+  "binFiles": [
+    "wt",
+    "worktrees-landed",
+    "worktrees-idle",
+    "ralph-lane",
+    "pibg",
+    "review-lint",
+    "issue-update",
+    "proto-serve",
+    "lib/worktree-procs.sh",
+    "lib/run-bounded",
+    "lib/issue-update.sh",
+    "lib/proto-serve/cli.ts",
+    "lib/proto-serve/folder.ts",
+    "lib/proto-serve/guard.ts",
+    "lib/proto-serve/host.ts",
+    "lib/proto-serve/lifecycle.ts",
+    "lib/proto-serve/server.ts",
+    "lib/proto-serve/sys.ts"
+  ],
+  "docFiles": [
+    "agent-docs-review.md",
+    "break-review.md",
+    "data-audit-review.md",
+    "plan-review-gaps.md",
+    "research-review.md",
+    "security-review.md",
+    "one-way-doors.json"
+  ],
+  "curatedDocs": [
+    "workflow.md"
+  ],
+  "extensionFiles": [
+    "pi-tps.ts",
+    "skill-gate.ts",
+    "base64-scrub.ts",
+    "pi-docs-hint.ts",
+    "morph-indicator.ts",
+    "eko24ive-pi-ask.json",
+    "lib/env.ts",
+    "shell-guard.ts",
+    "ts-gate.ts",
+    "approval-notes.ts",
+    "run-clock.ts",
+    "env-wrap/index.ts",
+    "env-wrap/core.ts",
+    "env-wrap/jobs.ts",
+    "env-wrap/secrets.ts",
+    "env-wrap/apply-cached.ts"
+  ],
+  "agentPathFiles": [
+    "grep"
+  ],
+  "background": {
+    "_comment": "background-runs ships when the live tree has its marker; bin/pibg ships in both cases (proto-serve and the design agent's dev-server step use it). pibg-notify.ts is never shipped: it imports lane-watcher.ts (herdr lanes).",
+    "runs": {
+      "marker": "extensions/background-runs/index.ts",
+      "extensionDir": "background-runs",
+      "extensionFiles": [
+        "background-runs/engine.ts",
+        "background-runs/index.ts",
+        "background-runs/machine.ts",
+        "background-runs/shared.ts"
+      ]
+    }
+  },
+  "notShippedExtensions": {
+    "~/.pi/agent/packages/request-telemetry": "owner's request telemetry",
+    "herdr-pi": "needs the herdr app",
+    "herdr-agent-state.ts": "needs the herdr app",
+    "herdr-prompt-state.ts": "needs the herdr app",
+    "moshi-hooks.ts": "needs the Moshi app",
+    "lane-watcher.ts": "needs herdr lanes",
+    "child-ledger.ts": "needs the private children CLI; no shipped agent loads it",
+    "pibg-notify.ts": "imports lane-watcher.ts",
+    "reply-style.ts": "empty stand-in for old sessions",
+    "pi-codex-fast-mode": "personal provider config",
+    "pi-ghui": "TUI wrapper",
+    "pi-lazygit": "TUI wrapper",
+    "pi-lumen": "TUI wrapper",
+    "pi-yazi": "TUI wrapper",
+    "pi-deepsec-tui": "TUI wrapper",
+    "_comment": "Keys without a slash match the last path part of a local extension or checkout; keys with one match the whole path."
+  },
+  "vendoredSkills": [
+    "msw",
+    "browser-checks",
+    "build-rules",
+    "data-plane",
+    "agentsmd",
+    "find-standards",
+    "pi-session-reader",
+    "create-formal-verification-skill",
+    "maintain-formal-verification-skill",
+    "statechart",
+    "lean-check",
+    "implicit-to-explicit",
+    "web"
+  ],
+  "excludedLinks": [
+    "to-prd",
+    "to-slices",
+    "resolving-merge-conflicts",
+    "folio",
+    "ponytail-review",
+    "tidy",
+    "deadbolt",
+    "2password",
+    "herdr-core",
+    "tigerstyle",
+    "agent-ios",
+    "stack-setup",
+    "emil-prototype"
+  ],
+  "linkedCheckoutSkills": {
+    "bird": "edxeth/bird"
+  },
+  "agentScriptsExcluded": {
+    "check.sh": "runs the test suite of the live checkout",
+    "e2e-deadbolt-login.sh": "tests the host secret store login (bin/deadbolt-login, not shipped)"
+  },
+  "_excludedLinksComment": "Live skill links that are not restored. Links whose name is a private repository name (the host-only private-names file) are excluded too.",
+  "agentLineDropWords": {
+    "_comment": "A Markdown list line of an agent file that names one of these skills or tools, or a private repository name, is dropped: a fresh machine does not have them.",
+    "words": [
+      "agent-ios",
+      "herdr-core",
+      "stack-setup",
+      "dmd"
+    ]
+  },
+  "vendoredSkillExtras": {
+    "_comment": "Folders copied into a vendored skill from beside its live folder (relative to the resolved live skill folder); agent paths into the checkout are rewritten to the copy.",
+    "web": {
+      "research/kinds": "../research/kinds",
+      "research/scripts": "../research/scripts"
+    }
+  },
+  "agentPathRewrites": {
+    "_comment": "Path prefixes in agent files rewritten to the installed copy. A key is a regex.",
+    "~/Dev/[\\w./-]*?/deep-research-skill/skills/research/": "~/.pi/agent/skills/web/research/"
+  },
+  "skillScope": {
+    "_comment": "The lock holds only skills from these source owners (the owner's own, pi-pstack mirror, Matt Pocock, formal verification and state machines) and the named third-party skills that a shipped agent, AGENTS.md, doc or skill names.",
+    "sourceOwners": [
+      "FasalZein",
+      "mattpocock",
+      "hegeldev",
+      "statelyai"
+    ],
+    "namedSkills": [
+      "thermo-nuclear-code-quality-review",
+      "context7",
+      "exa",
+      "firecrawl",
+      "tinyfish",
+      "bird",
+      "convert-documents-to-markdown",
+      "agent-browser",
+      "grill-design",
+      "e2e"
+    ]
+  },
+  "notices": {
+    "_comment": "Licence files in notices/ copied into the shipped tree after each sync (path in repo: notices/<path>). A docs/ entry is appended to the doc.",
+    "files": [
+      "skills/maintain-formal-verification-skill/LICENSE",
+      "skills/agentsmd/LICENSE",
+      "skills/web/THIRD-PARTY-NOTICES.md",
+      "skills/web/LICENSE"
+    ],
+    "appendToDocs": {
+      "docs/break-review.md": "notices/docs/break-review.LICENSE"
+    }
+  },
+  "agentTextReplacements": {
+    "_comment": "Exact text replacements in agent bodies so a fresh machine's agent tells the truth (proto-serve without Tailscale or a phone push).",
+    "pairs": [
+      [
+        "--name <project>-rounds --replace`",
+        "--name <project>-rounds --replace --no-share --no-push` (a host with Tailscale and moshi-hook can drop `--no-share --no-push` to share the page on the tailnet and push its link to a phone)"
+      ],
+      [
+        "The first round opens the page in the owner's browser at the Mac and sends one push with the tailnet link to his phone; each later round (`--replace`) keeps the port and the link, sends one push and opens no new tab.",
+        "The first round opens the page in the owner's browser; each later round (`--replace`) keeps the port and opens no new tab (with sharing on, each round also pushes the tailnet link)."
+      ],
+      [
+        "Put both printed lines, `local:` and `tailnet:`, in the round's ask_user text.",
+        "Put the printed `local:` line (and `tailnet:` when the page is shared) in the round's ask_user text."
+      ],
+      [
+        "then `proto-serve share <port>`",
+        "then, on a host with Tailscale, `proto-serve share <port>`"
+      ],
+      [
+        "and gives him its `local:` and `tailnet:` lines.",
+        "and gives him its `local:` line (and `tailnet:` when the page is shared)."
+      ]
+    ]
+  }
+}

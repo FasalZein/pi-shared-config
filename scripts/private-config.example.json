@@ -1,0 +1,12 @@
+{
+  "_comment": "Template of the owner's host-only private-names file. The real file lives outside this repository (PI_SHARED_CONFIG_PRIVATE, default ~/.config/pi-shared-config/private.json); every name here is made up.",
+  "userName": "jdoe",
+  "privateNames": [
+    "private-project-fixture",
+    "acme-client"
+  ],
+  "privateRepos": [
+    "acme-agent-config",
+    "acme-design-library"
+  ]
+}

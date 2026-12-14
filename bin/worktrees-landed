@@ -48,9 +48,9 @@ set -u
 . "$(dirname "$0")/lib/worktree-procs.sh"
 repo=.; remove=0
 for a in "$@"; do case "$a" in --remove) remove=1;; *) repo=$a;; esac; done
-# Two steps: in a pipe, sed's status would hide the rev-parse failure, and an
-# empty $top makes `git -C ""` use the current directory's repo.
-top=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "not a git repo: $repo" >&2; exit 2; }
+# Two steps: in a pipe, sed's status would hide the rev-parse failure. An empty
+# $repo or $top makes `git -C ""` use the current directory's repo: refused.
+top=$([ -n "$repo" ] && git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "not a git repo: $repo" >&2; exit 2; }
 top=${top%/.git}
 git -C "$top" fetch -q --prune origin 2>/dev/null
 def=$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)

@@ -1,9 +1,5 @@
 # Scout reconnaissance report template
 
-The exact format for a scout reconnaissance report artifact. Write the file with the `write` tool to:
-
-`${PI_ARTIFACT_PROJECT_ROOT:-$HOME/.pi/artifacts}/scout/<topic>-<YYYYMMDD-HHMMSS>.md`
-
 ```markdown
 # Context for: [task summary]
 

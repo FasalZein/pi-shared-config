@@ -3,6 +3,7 @@
 """Exercise acceptance and rejection branches in the portable policy checker."""
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -47,6 +48,8 @@ def checker(root: Path) -> subprocess.CompletedProcess[str]:
         text=True,
         capture_output=True,
         check=False,
+        # The made-up names of the template, whatever host-only private-names file this machine has.
+        env={**os.environ, "PI_SHARED_CONFIG_PRIVATE": str(root / "scripts/private-config.example.json")},
     )
 
 
@@ -278,19 +281,87 @@ expect_rejection("extension entries", lambda root: (root / "extensions/rejected.
 # A shipped extension must not import a file that the repository leaves out (for example the host shell-guard.ts).
 expect_rejection(
     "unresolved extension import",
-    lambda root: replace(root / "extensions/ts-gate.ts", '"./env-wrap/shell-segments.ts"', '"./host-only.ts"'),
+    lambda root: replace(root / "extensions/ts-gate.ts", '"./shell-guard.ts"', '"./host-only.ts"'),
     "imports ./host-only.ts, which the repository does not ship",
 )
+# Every shipped folder is scanned: a home path, an owner report path and a private name planted in a
+# file of each folder are each caught.
+SHIPPED_FOLDERS = ["bin", "extensions", "agent-path", "agent-scripts", "agents", "docs", "templates", "themes", "oxlint", "skills"]
+PLANTS = [
+    ("home path", "/Users/fake-owner/project", "names a host-only item: '/Users/'"),
+    ("owner report", "~/.pi/artifacts/fake/report.md", "cites an owner report path: ~/.pi/artifacts/fake/report.md"),
+    ("private name", "private-project-" + "fixture", "names a private project"),
+    ("private repo", "see someone/acme-agent-" + "config#4", "names a private project or name"),
+    ("record id", "https://register.example.org/s/firm?id=" + "001b000000ABCDEF", "has a URL with a record id"),
+]
+
+
+def plant(folder: str, text: str) -> Callable[[Path], None]:
+    def mutate(root: Path) -> None:
+        files = [path for path in sorted((root / folder).rglob("*")) if path.is_file() and not path.is_symlink()]
+        # A theme folder holds only JSON; the scan reads it as text, so a plant there needs no valid JSON.
+        target = next((path for path in files if path.suffix != ".json"), files[0])
+        target.write_text(target.read_text() + "\n" + text + "\n")
+
+    return mutate
+
+
+for folder in SHIPPED_FOLDERS:
+    for label, text, message in PLANTS:
+        expect_rejection(f"{label} planted in {folder}/", plant(folder, text), message)
+# Kinds the review found: a private repository name inside a script or the README, a local checkout
+# path in an agent file, a regulator record id in a skill, a ~/.agents skill path in an agent.
+for relative in ("scripts/sync-from-live.sh", "scripts/check-config.py", "README.md"):
+    expect_rejection(
+        f"private repo name in {relative}",
+        lambda root, relative=relative: (root / relative).write_text((root / relative).read_text() + "\n# see acme-design-" + "library#12\n"),
+        f"{relative} names a private project or name",
+    )
+# A private repository name that is an ordinary word matches only where it names a repository.
+expect_acceptance(
+    "ordinary word that is also a private repository name",
+    lambda root: update_json(root / "scripts/private-config.example.json", lambda value: value["privateRepos"].append("lantern")) or (root / "README.md").write_text((root / "README.md").read_text() + "\nA lantern lights the way.\n"),  # type: ignore[index]
+)
 expect_rejection(
-    "shell-guard dependency",
-    lambda root: replace(root / "extensions/ts-gate.ts", '"./env-wrap/shell-segments.ts"', '"./shell-guard.ts"'),
-    "must not depend on shell-guard",
+    "ordinary-word private repository in a repository form",
+    lambda root: update_json(root / "scripts/private-config.example.json", lambda value: value["privateRepos"].append("lantern")) or (root / "README.md").write_text((root / "README.md").read_text() + "\nSee github.com/someone/" + "lantern.\n"),  # type: ignore[index]
+    "README.md names a private project or name",
+)
+expect_rejection(
+    "local checkout path in an agent",
+    lambda root: (root / "agents/design.md").write_text((root / "agents/design.md").read_text() + "\n- Run the CLI with --archive ~/Dev/acme/style-vault.\n"),
+    "agents/design.md names a local checkout path",
+)
+expect_rejection(
+    "regulator record id in a skill",
+    lambda root: (root / "skills/web/SKILL.md").write_text((root / "skills/web/SKILL.md").read_text() + "\n- `web fetch https://register.example.org/s/firm?id=" + "001b000000ABCDEF`\n"),
+    "skills/web/SKILL.md has a URL with a record id",
+)
+expect_rejection(
+    "shared-store skill path in an agent",
+    lambda root: (root / "agents/formal-verifier.md").write_text((root / "agents/formal-verifier.md").read_text() + "\nRead ~/.agents/skills/lean-check/SKILL.md.\n"),
+    "names ~/.agents/skills/lean-check",
+)
+expect_rejection(
+    "unavailable visible skill in an agent",
+    lambda root: replace(root / "agents/design.md", "PI_VISIBLE_SKILLS=", "PI_VISIBLE_SKILLS=unshipped-skill,"),
+    "agent skills are unavailable: ['unshipped-skill']",
+)
+expect_rejection(
+    "third-party skill outside the scope",
+    lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"].update({"stray-skill": {"source": "someone/skills", "sourceType": "github", "sourceUrl": "https://github.com/someone/skills.git", "skillPath": "skills/stray-skill/SKILL.md", "skillFolderHash": "0" * 40}})),  # type: ignore[index]
+    "skill lock entry stray-skill (someone/skills) is outside the skill scope",
+)
+expect_rejection(
+    "local skill lock source",
+    lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"]["tdd"].update(sourceType="local", source="/Users/fake-owner/skills")),  # type: ignore[index]
+    "skill lock entry tdd has a local source",
 )
 # Agents read docs and templates by path; each path must exist after a restore.
 expect_rejection(
     "agent names a missing doc",
-    lambda root: (root / "docs/GLOSSARY.md").unlink(),
-    "names ~/.pi/agent/docs/GLOSSARY.md, which the restored setup does not have",
+    lambda root: (root / "docs/security-review.md").unlink(),
+    "names ~/.pi/agent/docs/security-review.md, which the restored setup does not have",
 )
 expect_rejection(
     "agent names a missing skill path",
@@ -322,8 +393,8 @@ expect_rejection(
 # The private pi-pstack repository cannot be cloned on a fresh machine; the lock uses its public mirror.
 expect_rejection(
     "private pi-pstack lock source",
-    lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"]["statechart"].__setitem__("source", "FasalZein/pi-pstack")),  # type: ignore[index]
-    "skill lock entry statechart uses the private FasalZein/pi-pstack source",
+    lambda root: update_json(root / "skills/.skill-lock.json", lambda value: value["skills"]["why"].__setitem__("source", "FasalZein/pi-pstack")),  # type: ignore[index]
+    "skill lock entry why uses the private FasalZein/pi-pstack source",
 )
 expect_rejection(
     "unpinned adapted skill",
@@ -383,7 +454,7 @@ expect_rejection(
 
 
 def add_stale_path(root: Path) -> None:
-    stale = "/Users/" + "tothemoon/Dev/AI/pi/extensions"
+    stale = f"{Path.home()}/Dev/AI/pi/extensions"
     (root / "stale-path.txt").write_text(stale + "\n")
 
 
@@ -515,12 +586,12 @@ expect_rejection(
 )
 expect_rejection(
     "architect vault writes",
-    lambda root: replace(root / "agents/architect.md", "edit documentation, specifications", "edit documentation, vault records, specifications"),
+    lambda root: replace(root / "agents/architect.md", "Edit documentation or specifications", "Edit documentation, vault records or specifications"),
     "agents/architect.md contradicts the repository specification policy: 'vault records'",
 )
 expect_rejection(
     "github spec publication",
-    lambda root: replace(root / "agents/github.md", "Do not publish the specification as an issue.", "Publish the spec as the skill instructs."),
+    lambda root: (root / "agents/github.md").write_text((root / "agents/github.md").read_text() + "\n- Publish the spec as the skill instructs.\n"),
     "agents/github.md contradicts the repository specification policy",
 )
 for relative in ("to-spec/SKILL.md", "setup-matt-pocock-skills/issue-tracker-github.md"):
@@ -558,7 +629,7 @@ expect_rejection(
 )
 expect_rejection(
     "architect file-path rule without spec exception",
-    lambda root: replace(root / "agents/architect.md", " The canonical specification path is a reference, not an implementation detail: every ticket links to it.", ""),
+    lambda root: replace(root / "agents/architect.md", " Every ticket links to the specification path.", ""),
     "agents/architect.md is missing repository specification policy text",
 )
 expect_rejection(

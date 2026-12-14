@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 from model_policy import RETAINED_PROVIDERS, model_allowed
 
 ROOT = Path(__file__).resolve().parent.parent
+LISTS = json.loads((ROOT / "scripts" / "ship-lists.json").read_text())
 
 manifest = json.loads((ROOT / "extension-manifest.json").read_text())
 PACKAGES = manifest["packages"]
@@ -32,22 +34,18 @@ LOCAL_CHECKOUT_PACKAGES = {
     "pi-ask": PACKAGE_BY_NAME["FasalZein/pi-ask"],
     "pi-markdown-blocks": PACKAGE_BY_NAME["FasalZein/pi-markdown-blocks"],
     "pi-emphasis": PACKAGE_BY_NAME["FasalZein/pi-emphasis-dev"],
+    "pi-grok-cli": PACKAGE_BY_NAME["pi-grok-cli"],
+    "pi-better-skills": PACKAGE_BY_NAME["edxeth/pi-better-skills"],
 }
+# Shipped local extensions that agents may name (top-level files and folder entry points).
 LOCAL_EXTENSIONS = {
-    "~/.pi/agent/extensions/pi-tps.ts",
-    "~/.pi/agent/extensions/skill-gate.ts",
-    "~/.pi/agent/extensions/env-wrap/index.ts",
-    "~/.pi/agent/extensions/base64-scrub.ts",
-    "~/.pi/agent/extensions/pi-docs-hint.ts",
-    "~/.pi/agent/extensions/ts-gate.ts",
-    "~/.pi/agent/extensions/morph-indicator.ts",
-    "builtin:codemode",
-}
-# Live-only local extensions that agents name and the repository deliberately does not ship.
-NOT_SHIPPED_EXTENSIONS = {
-    "~/.pi/agent/extensions/shell-guard.ts",  # host policy for shell commands
-    "~/.pi/agent/packages/request-telemetry",  # owner's request telemetry
-}
+    f"~/.pi/agent/extensions/{name}"
+    for name in LISTS["extensionFiles"] + LISTS["background"]["runs"]["extensionFiles"]
+    if name.endswith(".ts") and ("/" not in name or name.endswith("/index.ts")) and not name.startswith("lib/")
+} | {f"~/.pi/agent/extensions/{LISTS['background']['runs']['extensionDir']}", "builtin:codemode"}
+# Live-only local extensions and packages that agents name and the repository does not ship.
+NOT_SHIPPED_EXTENSIONS = {name for name in LISTS["notShippedExtensions"] if "/" in name}
+NOT_SHIPPED_NAMES = {name for name in LISTS["notShippedExtensions"] if "/" not in name and not name.startswith("_")}
 REMOVED_TOOLS = {"lsp", "ast_grep_search", "fold"}
 # Skills that the live setup installs from a local checkout. Record the portable GitHub origin instead.
 PORTABLE_SKILL_SOURCES = {
@@ -63,13 +61,13 @@ def canonical_extension(value: str) -> str | None:
     if value in LOCAL_EXTENSIONS:
         return value
     if value.startswith(("~/", "/")):
-        if value.rstrip("/") in NOT_SHIPPED_EXTENSIONS:
+        if value.rstrip("/") in NOT_SHIPPED_EXTENSIONS or value.rstrip("/").rsplit("/", 1)[-1] in NOT_SHIPPED_NAMES:
             return None
         package = LOCAL_CHECKOUT_PACKAGES.get(value.rstrip("/").rsplit("/", 1)[-1])
         if package is None:
             raise SystemExit(
                 f"unknown local extension in an agent: {value}; ship it (LOCAL_EXTENSIONS), map it to a package "
-                "(LOCAL_CHECKOUT_PACKAGES), or list it in NOT_SHIPPED_EXTENSIONS in scripts/normalize-config.py"
+                "(LOCAL_CHECKOUT_PACKAGES), or list it in notShippedExtensions in scripts/ship-lists.json"
             )
         return package
     if value.startswith("git:github.com/"):
@@ -111,7 +109,7 @@ def normalize_agents_md() -> None:
     kept = [line for line in lines if not line.startswith(HOST_ONLY_AGENTS_LINES)]
     text = "".join(kept).replace("\n## This Mac\n", "\n## Environment\n")
     # The owner's description of himself in "Communication with the user"; the rest of the section stays.
-    text = re.sub(r"^I am a junior developer[^\n]*\n\n?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^I am a [^\n]*developer[^\n]*\n\n?", "", text, flags=re.MULTILINE)
     path.write_text(remove_host_details(text))
 
 
@@ -141,9 +139,40 @@ def normalize_trust() -> None:
     path.write_text(json.dumps(kept, indent=2) + "\n")
 
 
+def checkout_lock_entry(name: str, source: str) -> dict[str, str]:
+    """A lock entry for a live skill link into a clean public git checkout whose HEAD is on its remote."""
+    link = Path(os.environ.get("PI_AGENT_SOURCE_DIR", Path.home() / ".pi" / "agent")) / "skills" / name
+    folder = link.resolve()
+    top = git("rev-parse", "--show-toplevel", cwd=str(folder))
+    relative = folder.relative_to(Path(top).resolve()).as_posix()
+    if git("status", "--porcelain", "--", relative, cwd=top):
+        raise SystemExit(f"skill {name}: the checkout has uncommitted changes in {relative}")
+    head = git("rev-parse", "HEAD", cwd=top)
+    if not git("branch", "-r", "--contains", head, cwd=top):
+        raise SystemExit(f"skill {name}: checkout HEAD {head[:12]} is not on its remote; push it or vendor the skill")
+    return {
+        "source": source,
+        "sourceType": "github",
+        "sourceUrl": f"https://github.com/{source}.git",
+        "skillPath": f"{relative}/SKILL.md",
+        "skillFolderHash": git("rev-parse", f"HEAD:{relative}", cwd=top),
+        "commit": head,
+    }
+
+
 def normalize_skill_lock() -> None:
     path = ROOT / "skills" / ".skill-lock.json"
     data = json.loads(path.read_text())
+    # Vendored skills ship as folders in this repository, not through the lock.
+    for name in LISTS["vendoredSkills"]:
+        if (ROOT / "skills" / name).is_dir():
+            data["skills"].pop(name, None)
+    live_skills = Path(os.environ.get("PI_AGENT_SOURCE_DIR", Path.home() / ".pi" / "agent")) / "skills"
+    for name, source in LISTS["linkedCheckoutSkills"].items():
+        # A link into the shared store (or no link) keeps the lock entry the store has.
+        link = live_skills / name
+        if link.is_symlink() and not os.readlink(link).startswith("../"):
+            data["skills"][name] = checkout_lock_entry(name, source)
     for name, source in PORTABLE_SKILL_SOURCES.items():
         entry = data["skills"].get(name)
         if entry is None or entry["sourceType"] != "local":
@@ -152,7 +181,23 @@ def normalize_skill_lock() -> None:
         entry["sourceType"] = "github"
         entry["sourceUrl"] = f"https://github.com/{source}.git"
         entry["skillPath"] = f"{name}/SKILL.md"
+    # Skill scope (scripts/ship-lists.json skillScope): the owner's own skills, pi-pstack, Matt Pocock,
+    # the formal verification and state machine sources, and the third-party skills shipped text names.
+    scope = LISTS["skillScope"]
+    for name in list(data["skills"]):
+        owner = str(data["skills"][name].get("source", "")).split("/", 1)[0]
+        if owner not in scope["sourceOwners"] and name not in scope["namedSkills"]:
+            del data["skills"][name]
+    # Any other local entry names a path on this machine and cannot install elsewhere.
+    for name in [name for name, entry in data["skills"].items() if entry.get("sourceType") == "local"]:
+        print(f"skill lock: dropping local-only entry {name} (no public source)")
+        del data["skills"][name]
     path.write_text(json.dumps(data, indent=2) + "\n")
+    # A link restores only a locked skill.
+    links_path = ROOT / "skills" / "symlinks.json"
+    links = json.loads(links_path.read_text())
+    links["links"] = {name: target for name, target in links["links"].items() if name in data["skills"]}
+    links_path.write_text(json.dumps(links, indent=2) + "\n")
 
 
 # FasalZein/pi-pstack is private; its skills/ folder is mirrored to this public repository
@@ -265,10 +310,67 @@ def normalize_provider(name: str, provider: dict[str, object]) -> dict[str, obje
     return provider
 
 
+def pi_builtin_models(provider: str) -> dict[str, dict[str, object]] | None:
+    """Pi's built-in models of a provider, from the installed Pi (PI_MODELS_DATA_DIR overrides the folder)."""
+    folder = os.environ.get("PI_MODELS_DATA_DIR")
+    if folder is None:
+        pi = shutil.which("pi")
+        if pi is None:
+            return None
+        resolved = Path(pi).resolve()
+        agent = next((parent for parent in resolved.parents if parent.name == "pi-coding-agent"), resolved.parent.parent)
+        candidates = [agent.parent / "pi-ai" / "dist" / "providers" / "data", agent / "node_modules" / "@earendil-works" / "pi-ai" / "dist" / "providers" / "data"]
+        folder = next((str(candidate) for candidate in candidates if candidate.is_dir()), None)
+        if folder is None:
+            return None
+    data_file = Path(folder) / f"{provider}.json"
+    if not data_file.is_file():
+        return None
+    # The data file maps each API to its models ({"<api>": {"chat:<id>": {...}}}).
+    data = json.loads(data_file.read_text())
+    return {
+        str(model["id"]): model
+        for by_api in data.values() if isinstance(by_api, dict)
+        for model in by_api.values() if isinstance(model, dict) and "id" in model
+    }
+
+
+# Model fields that describe the model itself; a personal provider's endpoint, key and headers stay out.
+PORTABLE_MODEL_FIELDS = ("id", "name", "reasoning", "thinkingLevelMap", "input", "contextWindow", "maxTokens", "cost")
+
+
+def add_moved_codex_models(providers: dict[str, dict[str, object]]) -> None:
+    """A GPT route moved to openai-codex whose id Pi does not know gets the model definition of the
+    personal provider that defined it, with the openai-codex API of Pi's built-in models."""
+    builtin = pi_builtin_models("openai-codex")
+    if not builtin:
+        return
+    settings = json.loads((ROOT / "settings.json").read_text())
+    wanted = {model.split("/", 1)[1] for model in settings.get("enabledModels", []) if model.startswith("openai-codex/")}
+    for agent in (ROOT / "agents").glob("*.md"):
+        wanted |= set(re.findall(r"/(gpt-[\w.-]+?)(?::\w+)?(?=[\s,]|$)", agent.read_text(), re.MULTILINE))
+    codex = providers.setdefault("openai-codex", {})
+    defined = {str(model["id"]) for model in codex.get("models", [])}
+    api = next((model.get("api") for model in builtin.values() if isinstance(model, dict) and model.get("api")), None)
+    for model_id in sorted(wanted - set(builtin) - defined):
+        source = next(
+            (model for name, provider in providers.items() if name not in RETAINED_PROVIDERS
+             for model in provider.get("models", []) if model.get("id") == model_id),
+            None,
+        )
+        if source is None:
+            continue
+        entry = {key: source[key] for key in PORTABLE_MODEL_FIELDS if key in source}
+        if api:
+            entry["api"] = api
+        codex.setdefault("models", []).append(entry)
+
+
 def normalize_models() -> None:
     path = ROOT / "models.json"
     data = json.loads(path.read_text())
     providers = data.get("providers", {})
+    add_moved_codex_models(providers)
     kept = {name: normalize_provider(name, providers[name]) for name in RETAINED_PROVIDERS}
     path.write_text(json.dumps({"providers": kept}, indent=2) + "\n")
 
@@ -337,6 +439,10 @@ def normalize_skills_line(line: str) -> str:
 
 
 def normalize_frontmatter_line(path: Path, line: str) -> str:
+    if "PI_VISIBLE_SKILLS=" in line:
+        prefix, _, value = line.partition("PI_VISIBLE_SKILLS=")
+        available = portable_skills()
+        return prefix + "PI_VISIBLE_SKILLS=" + ",".join(name for name in value.split(",") if name.strip() in available)
     if line.startswith("extensions:"):
         return normalize_extensions_line(line)
     if line.startswith(("skills:", "inject-skills:")):
@@ -371,7 +477,7 @@ def replace_removed_tool_instructions(text: str) -> str:
 
 # Host-specific wording that live agent files carry; the portable copy states it generally.
 HOST_REPLACEMENTS = [
-    ("/Users/tothemoon/", "~/"),
+    (f"{Path.home()}/", "~/"),
     (" (herdr on this Mac)", ""),
 ]
 

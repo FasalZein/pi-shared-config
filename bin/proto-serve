@@ -1,0 +1,59 @@
+#!/bin/sh
+# proto-serve: serve a design prototype folder for the owner: on 127.0.0.1, opened in his browser at the Mac,
+# and shared on his Tailscale network with one push to his phone (moshi-hook notify) for when he is away.
+#
+# Usage:
+#   proto-serve start <folder> [--name N] [--port P] [--replace] [--no-share] [--no-open] [--no-push]
+#                      serve that one folder as static files on 127.0.0.1 (a free port, or P), in the background;
+#                      then share it on the tailnet, open the local address in the default browser and send ONE
+#                      push with the tailnet link. Prints "local: <url>" and "tailnet: <url>". The name defaults to
+#                      the folder's name. --replace serves a new round under a live name: it keeps the port and the
+#                      share, sends one push for the new round and opens no browser tab (reload the one you have).
+#   proto-serve share <name|port> [--no-push]
+#                      share a page of this session, or a dev server of this session by its port, on the tailnet:
+#                      http://<this Mac's tailnet name>:<port>/
+#   proto-serve unshare <name|port>   take back that share only; the page keeps serving locally.
+#   proto-serve list                  one tab-separated line per page: name, state, local, tailnet, folder, # reason.
+#   proto-serve stop <name|port>      take back its share and stop its server.   proto-serve stop --all: every page.
+#
+# Ports (allow rule): share takes a port only when every process listening on it belongs to a background job of
+# THIS session: this tool's own server, or a job started with "pibg start <name> -- <command>" (the kernel names
+# the listener and its process group; pibg's record, pid and start time, names the job). Every other port is
+# refused, whatever answers on it.
+# Folders (allow rule): start takes a folder that holds an index.html at its top and lies under ~/.pi/artifacts,
+# or inside the session's project ($PI_WORKSPACE, else the git top of the working folder; never the project
+# itself, nor a project in a dot folder of home or in ~/Library). Never ~/.pi/artifacts itself, nor a top-level
+# folder of it that holds any file not on the list below. Files sent (allow rule, at every request, also for files
+# added after the start): html, css, js, mjs, svg, png, jpg, jpeg, webp, gif, avif, ico, woff, woff2, ttf, otf,
+# mp4, webm, and json only beside an index.html with no auth or settings name (auth, settings, config, token,
+# key, secret ...). Every other file, and a file with a second hard link, is 404. No directory listing.
+# Second line, the older refusals: a home folder or one that holds it, a folder holding a .git entry, a .env file,
+# a key file (*.pem, *.key, id_rsa ...), a credentials file (.netrc, .npmrc ...), a symlink that leaves the folder
+# or is broken, more than 20000 entries; at every request no dot segment and no path whose real path leaves it.
+# Reach: the server listens on 127.0.0.1 only, and answers only a Host of 127.0.0.1, localhost, or this Mac's
+# tailnet DNS name or tailnet IPv4 (read from "tailscale status --json" when the page is shared), with no port or its
+# own port; any other Host gets 403 (a DNS-rebinding page carries its own name). A share is one foreground
+# "tailscale serve --http=<port> http://127.0.0.1:<port>" (tailnet only, never funnel), run by a guard as the job
+# proto-<name>.share. The record names that job before it is started. The share counts as open only when
+# "tailscale serve status --json" shows exactly this port mapped to http://127.0.0.1:<port> within 5 s (a failed or
+# slow status call counts as not yet); otherwise, and on any error after the job started, the job is stopped and
+# checked gone from the job list before the command returns, and the page stays local. When it cannot be stopped,
+# the command says so, exits 1 and names "pibg stop proto-<name>.share". Stop, unshare and the session's end stop
+# that job. The tool says a page is not shared only after "tailscale serve status --json" was READ and does not
+# show the port: after the share job is gone it ends every process left in that job's process group (the real
+# tailscale is a shell script whose binary outlives a killed shell), then reads the status; when the port still
+# shows or no read succeeds, the page is "maybe-shared" (list shows it with the reason), the command exits 1, its
+# server keeps the port, and a later stop or list tries again. A port already in the serve config is refused.
+# Guard: once a second the share's guard checks that every listener on the port is a process of the job the share
+# was made for (the page's server, or the dev-server job); when one is not, it ends tailscale serve at once. So
+# when a shared dev server ends and another process takes its port, the tailnet can reach that process for at most
+# about 1 s plus one check (a few hundred ms): the interval is the bound, chosen short so a stranger is not exposed
+# and long enough that the checks (lsof, ps, pibg list) cost little. The guard ends the share by ending every other
+# process of its process group, then checks the serve status; a sentinel does the same when the guard is killed.
+# During --replace the guard counts the old server's process group as the page's until it is empty.
+# Time limits: every spawned call has one (pibg start 40 s, pibg stop 45 s, pibg list, tailscale, lsof, ps, open,
+# moshi-hook 10 s each; bin/lib/proto-serve/sys.ts says why), so no stuck call holds the session lock; stop waits
+# for the lock up to 300 s, longer than any command can hold it.
+# Live try on the real tailnet: bin/lib/proto-serve/LIVE-TRY.md.
+# Exit: 0 done; 1 refused or failed (the reason on stderr); 2 usage.
+exec node "$(dirname "$0")/lib/proto-serve/cli.ts" "$@"
