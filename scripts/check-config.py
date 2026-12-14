@@ -11,6 +11,9 @@ import private_names
 from model_policy import RETAINED_PROVIDERS, agent_model_allowed, model_allowed
 
 ROOT = Path(__file__).resolve().parent.parent
+LISTS = json.loads((ROOT / "scripts" / "ship-lists.json").read_text())
+# The background design the repository ships: background-runs once it landed live, else bin/pibg.
+BACKGROUND_RUNS = (ROOT / "extensions" / LISTS["background"]["runs"]["extensionDir"]).exists()
 EXPECTED_PACKAGES = [
     "git:github.com/edxeth/pi-claude-auth",
     "git:github.com/edxeth/pi-better-skills",
@@ -23,18 +26,15 @@ EXPECTED_PACKAGES = [
     "git:github.com/FasalZein/pi-emphasis-dev",
 ]
 # Local extension files that setup installs into ~/.pi/agent/extensions (pi auto-discovers them).
-EXPECTED_EXTENSION_FILES = {
-    "pi-tps.ts", "skill-gate.ts", "base64-scrub.ts", "pi-docs-hint.ts", "ts-gate.ts", "morph-indicator.ts",
-    "eko24ive-pi-ask.json", "lib/env.ts",
-    "env-wrap/index.ts", "env-wrap/core.ts", "env-wrap/jobs.ts", "env-wrap/secrets.ts", "env-wrap/shell-segments.ts",
-    "env-wrap/apply-cached.ts",
-}
+EXPECTED_EXTENSION_FILES = set(LISTS["extensionFiles"]) | (
+    set(LISTS["background"]["runs"]["extensionFiles"]) if BACKGROUND_RUNS else set()
+)
 ALLOWED_AGENT_EXTENSIONS = set(EXPECTED_PACKAGES) | {"builtin:codemode"} | {
     f"~/.pi/agent/extensions/{name}"
     for name in EXPECTED_EXTENSION_FILES
-    if name.endswith(".ts") and "/" not in name or name == "env-wrap/index.ts"
+    if name.endswith(".ts") and ("/" not in name or name.endswith("/index.ts")) and not name.startswith("lib/")
 }
-VENDORED_SKILLS = {"msw", "browser-checks", "build-rules", "data-plane", "agentsmd", "find-standards", "pi-session-reader"}
+VENDORED_SKILLS = set(LISTS["vendoredSkills"])
 EXPECTED_PROVIDERS = set(RETAINED_PROVIDERS)
 FORBIDDEN_TOOLS = {"lsp", "ast_grep_search", "fold"}
 MATT_POCOCK_SKILLS = {
@@ -82,7 +82,9 @@ for provider_name, provider in providers.items():
             fail(f"models.json has an override outside Claude, GPT, and grok-cli: {provider_name}/{model_id}")
 
 agent_dir = ROOT / "agents"
-for retired_agent in ("linear", "forge"):
+if {path.stem for path in agent_dir.glob("*.md")} != set(LISTS["agents"]):
+    fail(f"agents/ must hold exactly the listed agents {sorted(LISTS['agents'])}")
+for retired_agent in LISTS["retiredAgents"]:
     if (agent_dir / f"{retired_agent}.md").exists():
         fail(f"agents/{retired_agent}.md must not exist")
 for path in sorted(agent_dir.glob("*.md")):
@@ -126,6 +128,27 @@ available_skills = locked_skills | symlinked_skills | vendor_skills
 for name, entry in sorted(lock.get("skills", {}).items()):
     if "pi-pstack" in str(entry.get("source", "")) or "pi-pstack" in str(entry.get("sourceUrl", "")):
         fail(f"skill lock entry {name} uses the private FasalZein/pi-pstack source; use FasalZein/pstack-skills")
+    # A fresh machine cannot install a skill from a path on the machine the sync ran on.
+    if entry.get("sourceType") not in ("github", "well-known") or "/Users/" in json.dumps(entry) or str(entry.get("source", "")).startswith(("/", "~")):
+        fail(f"skill lock entry {name} has a local source ({entry.get('sourceType')}); vendor it or give it a public source")
+    if name in VENDORED_SKILLS:
+        fail(f"skill {name} is vendored and must not have a lock entry")
+# Skill scope: the owner's own skills, pi-pstack, Matt Pocock, the formal verification and state machine
+# sources, and the third-party skills that shipped text names (scripts/ship-lists.json skillScope).
+scope = LISTS["skillScope"]
+shipped_text = "\n".join(
+    path.read_text()
+    for path in [*agent_dir.glob("*.md"), ROOT / "AGENTS.md", ROOT / "APPEND_SYSTEM.md", *(ROOT / "skills").glob("*/SKILL.md"), *(ROOT / "docs").glob("*.md")]
+)
+for name, entry in sorted(lock.get("skills", {}).items()):
+    owner = str(entry.get("source", "")).split("/", 1)[0]
+    if owner in scope["sourceOwners"]:
+        continue
+    if name not in scope["namedSkills"]:
+        fail(f"skill lock entry {name} ({entry.get('source')}) is outside the skill scope; list it in skillScope.namedSkills only when shipped text names it")
+for name in scope["namedSkills"]:
+    if not re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", shipped_text):
+        fail(f"skillScope.namedSkills lists {name}, which no shipped agent, AGENTS.md, doc or skill names")
 if not MATT_POCOCK_SKILLS <= locked_skills:
     fail(f"Matt Pocock lock entries are missing: {sorted(MATT_POCOCK_SKILLS - locked_skills)}")
 for skill in sorted(MATT_POCOCK_SKILLS & locked_skills):
@@ -166,6 +189,17 @@ for path in sorted(agent_dir.glob("*.md")):
                 for value in match.group(1).split(",")
                 if value.strip()
             )
+    # Skills named elsewhere in an agent: the visible-skill list, /skill:<name>, "the <name> skill",
+    # and a ~/.agents/skills/<name> or ~/.pi/agent/skills/<name> path.
+    text = path.read_text()
+    for match in re.finditer(r"PI_VISIBLE_SKILLS=([\w,-]+)", text):
+        referenced_skills.update(name for name in match.group(1).split(",") if name)
+    referenced_skills.update(re.findall(r"/skill:([\w-]+)", text))
+    referenced_skills.update(re.findall(r"\bthe ([a-z0-9]+(?:-[a-z0-9]+)+) skill\b", text))
+    for match in re.findall(r"~/\.agents/skills/([\w-]+)", text):
+        fail(f"{path.relative_to(ROOT)} names ~/.agents/skills/{match}; setup installs local skills in ~/.pi/agent/skills")
+for path in (ROOT / "AGENTS.md", ROOT / "APPEND_SYSTEM.md"):
+    referenced_skills.update(re.findall(r"/skill:([\w-]+)", path.read_text()))
 referenced_skills.discard("none")  # "skills: none" means no skills
 missing_agent_skills = referenced_skills - available_skills
 if missing_agent_skills:
@@ -179,7 +213,7 @@ if unlocked_agent_skills != EXPECTED_UNLOCKED_AGENT_SKILLS:
 AGENT_PATH = re.compile(r"~/\.pi/agent/([A-Za-z0-9._/-]*[A-Za-z0-9_-])")
 # Folders that Pi itself creates at run time.
 RUNTIME_DIRS = {"sessions"}
-SHIPPED_DIRS = {"docs": "docs", "templates": "templates", "bin": "bin", "extensions": "extensions", "scripts": "agent-scripts"}
+SHIPPED_DIRS = {"docs": "docs", "templates": "templates", "bin": "bin", "extensions": "extensions", "scripts": "agent-scripts", "agent-path": "agent-path"}
 instruction_files = [
     *agent_dir.glob("*.md"), ROOT / "AGENTS.md", ROOT / "APPEND_SYSTEM.md",
     *(ROOT / "skills").glob("*/**/*.md"), *(ROOT / "templates").glob("*.md"), *(ROOT / "docs").glob("*.md"),
@@ -207,42 +241,63 @@ if extension_files != EXPECTED_EXTENSION_FILES:
 RELATIVE_IMPORT = re.compile(r"""^\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}/[^"']+)["']""", re.MULTILINE)
 for path in sorted(extensions_root.rglob("*.ts")):
     code = re.sub(r"^\s*//.*$", "", path.read_text(), flags=re.MULTILINE)
-    if "shell-guard" in code:
-        fail(f"{path.relative_to(ROOT)} must not depend on shell-guard")
     for target in RELATIVE_IMPORT.findall(code):
         if not (path.parent / target).resolve().is_file():
             fail(f"{path.relative_to(ROOT)} imports {target}, which the repository does not ship")
 
 # The tools that setup.sh installs into ~/.pi/agent/bin.
-BIN_FILES = [
-    "wt", "worktrees-landed", "worktrees-idle", "ralph-lane", "pibg", "review-lint", "issue-update",
-    "lib/worktree-procs.sh", "lib/run-bounded", "lib/issue-update.sh",
-]
+BIN_FILES = LISTS["binFiles"]
 bin_entries = {str(path.relative_to(ROOT / "bin")) for path in (ROOT / "bin").rglob("*") if path.is_file()}
 if bin_entries != set(BIN_FILES):
     fail(f"bin has unexpected entries: {sorted(bin_entries)}")
-for name in (name for name in BIN_FILES if not name.endswith(".sh")):
+for name in (name for name in BIN_FILES if not name.endswith((".sh", ".ts"))):
     if not os.access(ROOT / "bin" / name, os.X_OK):
         fail(f"bin/{name} must be executable")
 HOST_ONLY_TOOL_TEXT = ("deadbolt", "Deadbolt", "1Password", "2password", "op://", "/Users/", "darwin-rebuild")
 # An owner report path (a .md file under ~/.pi/artifacts) means nothing on another machine.
 OWNER_REPORT = re.compile(r"~/\.pi/artifacts/[^\s()`'\"]+\.md")
+agent_path_entries = {path.name for path in (ROOT / "agent-path").iterdir()}
+if agent_path_entries != set(LISTS["agentPathFiles"]):
+    fail(f"agent-path has unexpected entries: {sorted(agent_path_entries)}")
+for name in agent_path_entries:
+    if not os.access(ROOT / "agent-path" / name, os.X_OK):
+        fail(f"agent-path/{name} must be executable")
+# Every shipped folder, not only the code: host-only names and owner report paths mean nothing elsewhere
+# and can identify the owner. Vendored skills are covered too.
+SHIPPED_TEXT_DIRS = ["bin", "extensions", "agent-path", "agent-scripts", "agents", "docs", "templates", "themes", "oxlint", "skills"]
 shipped_code = [
-    *(ROOT / "bin" / name for name in sorted(bin_entries)),
-    *(path for path in sorted(extensions_root.rglob("*")) if path.is_file()),
+    *(ROOT / name for name in ("AGENTS.md", "APPEND_SYSTEM.md", "REALTIME-SYSTEM-PROMPT.md")),
+    *(path for folder in SHIPPED_TEXT_DIRS for path in sorted((ROOT / folder).rglob("*")) if path.is_file() and not path.is_symlink()),
 ]
+HOST_ONLY_TOOL_TEXT += ("/home/",)
+# A record id in a URL (a regulator register entry, an account page) can identify a firm or a person.
+RECORD_ID_URL = re.compile(r"https?://[^\s\"'`)]+[?&]id=[A-Za-z0-9]{8,}")
+# A checkout on the machine the sync ran on.
+LOCAL_CHECKOUT = re.compile(r"~/Dev/|\$HOME/Dev/")
 for path in shipped_code:
-    text = path.read_text()
+    try:
+        text = path.read_text()
+    except UnicodeDecodeError:
+        continue
     relative = path.relative_to(ROOT)
     for phrase in HOST_ONLY_TOOL_TEXT:
         if phrase in text:
             fail(f"{relative} names a host-only item: {phrase!r}")
     for report in OWNER_REPORT.findall(text):
         fail(f"{relative} cites an owner report path: {report}")
+    if RECORD_ID_URL.search(text):
+        fail(f"{relative} has a URL with a record id")
+    # proto-serve shares on Tailscale and pushes to a phone by default; a fresh machine has neither.
+    if relative.parts[0] == "agents" and re.search(r"proto-serve start [^`]*`", text):
+        for call in re.findall(r"proto-serve start [^`]*`", text):
+            if "--no-share --no-push" not in call:
+                fail(f"{relative} calls proto-serve start without --no-share --no-push")
+    if path.suffix == ".md" and LOCAL_CHECKOUT.search(text):
+        fail(f"{relative} names a local checkout path (~/Dev/...)")
 # Private project names (scripts/private_names.py) in any repository text file.
 for path in private_names.text_files([ROOT]):
     for digest in private_names.hits(path):
-        fail(f"{path.relative_to(ROOT)} names a private project (sha256 {digest})")
+        fail(f"{path.relative_to(ROOT)} names a private project or name ({digest})")
 
 manifest = json.loads((ROOT / "extension-manifest.json").read_text())
 manifest_files = {entry["path"] for entry in manifest.get("portableFiles", [])}
@@ -250,8 +305,14 @@ expected_manifest_files = {
     *(f"extensions/{name}" for name in EXPECTED_EXTENSION_FILES),
     *(f"bin/{name}" for name in BIN_FILES),
 }
-if manifest_files != expected_manifest_files:
+# The manifest lists background-runs before it lands; only its files may be absent.
+other_design = set() if BACKGROUND_RUNS else {f"extensions/{name}" for name in LISTS["background"]["runs"]["extensionFiles"]}
+expected_manifest_files |= {f"agent-path/{name}" for name in LISTS["agentPathFiles"]}
+if not expected_manifest_files <= manifest_files or not manifest_files - expected_manifest_files <= other_design:
     fail(f"extension-manifest.json portableFiles differ from the shipped files: {sorted(manifest_files ^ expected_manifest_files)}")
+# setup.sh installs package.json into the agent folder; background-runs imports xstate from it.
+if BACKGROUND_RUNS and "xstate" not in json.loads((ROOT / "package.json").read_text()).get("dependencies", {}):
+    fail("extensions/background-runs needs xstate in package.json dependencies")
 if manifest.get("packages") != EXPECTED_PACKAGES:
     fail("extension-manifest.json does not match the exact retained package list")
 
@@ -268,10 +329,9 @@ SPEC_POLICY_FORBIDDEN = {
 }
 SPEC_POLICY_REQUIRED = {
     "agents/architect.md": [
-        "docs/specs/<name>.md", "SPEC: <repository path of the specification>",
-        "The canonical specification path is a reference, not an implementation detail",
+        "approved specification file in the project repository", "SPEC: <repository path of the specification>",
+        "Every ticket links to the specification path",
     ],
-    "agents/github.md": ["docs/specs/<name>.md", "Do not publish the specification as an issue"],
     "skill-adaptations/adapted/to-spec/SKILL.md": [
         "docs/specs/<kebab-case-name>.md", "Do NOT publish the spec as an issue", "Check with the user that these seams",
     ],
@@ -334,7 +394,7 @@ for path in ROOT.rglob("*"):
         continue
     if path == Path(__file__).resolve():
         continue
-    if "/Users/tothemoon/Dev/AI/pi/extensions" in text or "~/Dev/AI/pi/extensions" in text:
+    if f"{Path.home()}/Dev/AI/pi/extensions" in text or "~/Dev/AI/pi/extensions" in text:
         fail(f"{path.relative_to(ROOT)} contains a stale local extension path")
 
 if errors:

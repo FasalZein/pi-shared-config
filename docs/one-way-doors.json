@@ -1,0 +1,19 @@
+{
+  "$comment": "One-way-door paths per repository, read by extensions/approval-notes.ts (docs/specs/approval-notes.md). A first list for the owner to correct; categories from AGENTS.md Review.",
+  "repositories": {
+    "~/.pi/agent": [
+      "bin/lib/issue-update.sh",
+      "bin/issue-update",
+      "bin/issues-landed",
+      "extensions/child-ledger.ts",
+      "bin/wt",
+      "bin/worktrees-landed",
+      "bin/lib/worktree-procs.sh",
+      "extensions/env-wrap/secrets.ts",
+      "bin/secret-scan",
+      "bin/owner-login",
+      "extensions/env-wrap/core.ts",
+      "scripts/check.sh"
+    ]
+  }
+}

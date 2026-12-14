@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+list() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); [v:=v[k] for k in sys.argv[2:]]; print(v if isinstance(v, str) else "\n".join(v))' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ship-lists.json" "$@"; }
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The sync needs a private-names file; the smoke test gives it the made-up names of the template.
+export PI_SHARED_CONFIG_PRIVATE="$REPO_DIR/scripts/private-config.example.json"
 TEST_HOME="$(mktemp -d)"
 trap 'rm -rf "$TEST_HOME"' EXIT
 TARGET="$TEST_HOME/.pi/agent"
@@ -69,13 +72,11 @@ if actual.get("retry") != {"enabled": False}:
     raise SystemExit("unmanaged settings were overwritten")
 PY
 
-for file in pi-tps.ts skill-gate.ts base64-scrub.ts pi-docs-hint.ts ts-gate.ts morph-indicator.ts eko24ive-pi-ask.json \
-  lib/env.ts env-wrap/index.ts env-wrap/core.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/shell-segments.ts \
-  env-wrap/apply-cached.ts; do
+for file in $(list extensionFiles); do
   test -f "$TARGET/extensions/$file"
 done
-test ! -e "$TARGET/extensions/shell-guard.ts"
-test "$(find "$TARGET/extensions" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "9"
+test "$(find "$TARGET/extensions" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "$(find "$REPO_DIR/extensions" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+test -x "$TARGET/agent-path/grep"
 for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/run-bounded; do
   test -x "$TARGET/bin/$tool"
 done
@@ -84,7 +85,7 @@ test -f "$TARGET/bin/lib/issue-update.sh"
 test -f "$TARGET/bin/host-tool"
 "$TARGET/bin/wt" --help | grep -q "wt land"
 test ! -e "$TARGET/bin/heavy"
-for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+for skill in $(list vendoredSkills); do
   test -f "$TARGET/skills/$skill/SKILL.md"
 done
 test ! -L "$TARGET/skills/agentsmd"
@@ -120,7 +121,7 @@ test -n "$BACKUP"
 cmp <(printf 'old extension\n') "$BACKUP/old.ts"
 test ! -e "$TARGET/agents/linear.md"
 test ! -e "$TARGET/agents/forge.md"
-test "$(cd "$TARGET/agents" && ls *.md | sort | tr '\n' ' ')" = "architect.md cleaner.md design-builder.md design.md github.md hardener.md researcher.md reviewer.md scout.md worker.md "
+test "$(cd "$TARGET/agents" && ls *.md | sort | tr '\n' ' ')" = "$(list agents | sed 's/$/.md/' | LC_ALL=C sort | tr '\n' ' ')"
 test "$(grep -l '^enabled: true$' "$TARGET"/agents/*.md | wc -l | tr -d ' ')" = "10"
 test -f "$TEST_HOME/.agents/.skill-lock.json"
 test ! -e "$TARGET/skills/to-prd"
@@ -177,7 +178,9 @@ for name, entry in local["skills"].items():
         assert entry["sourceUrl"] == source["sourceUrl"], name
     else:
         assert entry["sourceUrl"] == source["sourceBaseUrl"], name
-assert local["skills"]["pencil-design"].get("skillName") == "pen-design"
+# The rename applies only while the lock ships that skill (it is outside the skill scope now).
+if "pencil-design" in local["skills"]:
+    assert local["skills"]["pencil-design"].get("skillName") == "pen-design"
 PY
 # A global lock of another version is rejected instead of being passed on.
 printf '{"version":2,"skills":{}}\n' > "$TEST_HOME/wrong-version.json"
@@ -338,6 +341,7 @@ grep -q "Error: npx is required to restore managed skills" "$NO_NPX_HOME/output"
 
 NORMALIZE_ROOT="$TEST_HOME/normalize"
 mkdir -p "$NORMALIZE_ROOT/scripts" "$NORMALIZE_ROOT/agents" "$NORMALIZE_ROOT/skills/vendored" "$NORMALIZE_ROOT/agent-scripts"
+cp "$REPO_DIR/scripts/ship-lists.json" "$NORMALIZE_ROOT/scripts/ship-lists.json"
 cat > "$NORMALIZE_ROOT/AGENTS.md" <<'EOF_AGENTS'
 # Global Agent Guidelines
 
@@ -351,7 +355,7 @@ cat > "$NORMALIZE_ROOT/AGENTS.md" <<'EOF_AGENTS'
 
 ## Communication with the user
 
-I am a junior developer and a bit rusty.
+I am a developer who likes tea.
 
 - Give the direct answer first.
 
@@ -373,7 +377,9 @@ cp "$REPO_DIR/extension-manifest.json" "$NORMALIZE_ROOT/extension-manifest.json"
 cat > "$NORMALIZE_ROOT/skills/.skill-lock.json" <<'JSON'
 {"version":3,"skills":{"design-craft":{"source":"/local/design-skills","sourceType":"local","sourceUrl":"/local/design-skills","skillFolderHash":"h1"},"design-qa":{"source":"FasalZein/design-skills","sourceType":"github","sourceUrl":"https://github.com/FasalZein/design-skills.git","skillPath":"design-qa/SKILL.md","skillFolderHash":"h2"},"tdd":{"source":"mattpocock/skills","sourceType":"github","skillFolderHash":"h3"}}}
 JSON
-echo '{"version":1,"links":{"find-standards":"../x"}}' > "$NORMALIZE_ROOT/skills/symlinks.json"
+# A link without a lock entry is pruned; find-standards stays as a vendored folder.
+echo '{"version":1,"links":{"unlocked-link":"../x"}}' > "$NORMALIZE_ROOT/skills/symlinks.json"
+mkdir -p "$NORMALIZE_ROOT/skills/find-standards"
 cat > "$NORMALIZE_ROOT/settings.json" <<'JSON'
 {"defaultProvider":"cpa","defaultModel":"claude-opus-5","enabledModels":["anthropic/claude-opus-5","grok-cli/grok-4.7","explabs/claude-opus-5.5","grok-cli/claude-x","grok-cli/","cursor/grok-code-fast-1","cpa/gpt-6-sol","cpa/claude-opus-5"],"packages":["rejected"],"extensions":["rejected"],"lsp":{},"extensionChangelogVersions":{"local":"1.0.0"}}
 JSON
@@ -393,8 +399,9 @@ extensions: npm:eko24ive/pi-ask@old
 skills: design-craft, design-qa=auto, impeccable, tdd, vendored, find-standards
 inject-skills: impeccable
 ---
-Run /Users/tothemoon/.pi/agent/skills/exa/scripts/exa.sh in the pane (herdr on this Mac).
+Run __HOME__/.pi/agent/skills/exa/scripts/exa.sh in the pane (herdr on this Mac).
 EOF_AGENT
+sed -i '' "s#__HOME__#$HOME#" "$NORMALIZE_ROOT/agents/alias.md"
 cat > "$NORMALIZE_ROOT/agents/none.md" <<'EOF_AGENT'
 ---
 model: anthropic/claude-opus-5
@@ -406,7 +413,7 @@ cat > "$NORMALIZE_ROOT/agents/scout.md" <<'EOF_AGENT'
 model: grok-cli/grok-4.7
 llm-as-a-verifier-model: anthropic/claude-opus-5
 allowed-models: anthropic/claude-opus-5, grok-cli/grok-4.7:high, explabs/claude-opus-5.5, grok-cli/claude-x, grok-cli/, cursor/grok-code-fast-1
-extensions: ~/.pi/agent/extensions/pi-tps.ts, git:github.com/edxeth/pi-claude-auth@old, git:github.com/edxeth/pi-subagents@old, git:github.com/edxeth/pi-tasks@old, npm:@howaboua/pi-codex-conversion@old, ~/.pi/agent/extensions/env-wrap/index.ts, ~/.pi/agent/extensions/shell-guard.ts, git:github.com/edxeth/pi-better-skills@old, npm:@eko24ive/pi-ask@old, npm:eko24ive/pi-ask@old, npm:pi-fancy-footer@old, git:github.com/edxeth/pi-ralph-loop@old, npm:pi-grok-cli@old, npm:rejected@1, ~/code/pi-ext/pi-markdown-blocks, /home/someone/pi/pi-emphasis/, ~/code/pi-ext/pi-ask, ~/.pi/agent/packages/request-telemetry, builtin:codemode, ~/.pi/agent/extensions/ts-gate.ts, ~/.pi/agent/extensions/base64-scrub.ts, ~/.pi/agent/extensions/pi-docs-hint.ts, ~/.pi/agent/extensions/morph-indicator.ts
+extensions: ~/.pi/agent/extensions/pi-tps.ts, git:github.com/edxeth/pi-claude-auth@old, git:github.com/edxeth/pi-subagents@old, git:github.com/edxeth/pi-tasks@old, npm:@howaboua/pi-codex-conversion@old, ~/.pi/agent/extensions/env-wrap/index.ts, ~/.pi/agent/extensions/shell-guard.ts, git:github.com/edxeth/pi-better-skills@old, npm:@eko24ive/pi-ask@old, npm:eko24ive/pi-ask@old, npm:pi-fancy-footer@old, git:github.com/edxeth/pi-ralph-loop@old, npm:pi-grok-cli@old, npm:rejected@1, ~/code/pi-ext/pi-markdown-blocks, /home/someone/pi/pi-emphasis/, ~/code/pi-ext/pi-ask, ~/.pi/agent/packages/request-telemetry, builtin:codemode, ~/.pi/agent/extensions/ts-gate.ts, ~/.pi/agent/extensions/base64-scrub.ts, ~/.pi/agent/extensions/pi-docs-hint.ts, ~/.pi/agent/extensions/morph-indicator.ts, ~/code/herdr-pi, ~/code/pi-ext/pi-grok-cli, ~/.pi/agent/extensions/moshi-hooks.ts, ~/.pi/agent/extensions/run-clock.ts
  tools: unchanged
 tools: read,lsp,ast_grep_search,fold,bash
 ---
@@ -420,8 +427,23 @@ After every TypeScript edit, read the post-edit `lsp` diagnostics and fix type e
 2. Use `lsp` (`goto_definition`, `find_references`, `diagnostics`) to check a symbol's callers and types before rating a finding; fall back to text search only when the server cannot answer.
 EOF_AGENT
 
+# Pi's built-in openai-codex models, as a fixture: a GPT route moved from a personal provider whose id
+# Pi does not know gets the personal provider's model definition, without its endpoint or key.
+export PI_MODELS_DATA_DIR="$TEST_HOME/pi-models"
+mkdir -p "$PI_MODELS_DATA_DIR"
+echo '{"openai-codex-responses":{"chat:gpt-6-sol":{"id":"gpt-6-sol","api":"openai-codex-responses"}}}' > "$PI_MODELS_DATA_DIR/openai-codex.json"
 python3 "$NORMALIZE_ROOT/scripts/normalize-config.py"
 python3 "$NORMALIZE_ROOT/scripts/normalize-config.py"
+python3 - "$NORMALIZE_ROOT/models.json" <<'PY'
+import json
+import sys
+
+codex = json.load(open(sys.argv[1]))["providers"]["openai-codex"]
+moved = [model for model in codex.get("models", []) if model["id"] == "gpt-5.6-sol"]
+assert moved == [{"id": "gpt-5.6-sol", "api": "openai-codex-responses"}], codex
+assert not any(model["id"] == "gpt-6-sol" for model in codex.get("models", [])), codex
+PY
+unset PI_MODELS_DATA_DIR
 python3 - "$NORMALIZE_ROOT" "$REPO_DIR/extension-manifest.json" <<'PY'
 import json
 import sys
@@ -449,7 +471,10 @@ alias = (root / "agents/alias.md").read_text()
 worker = (root / "agents/worker.md").read_text()
 assert "extensions: git:github.com/FasalZein/pi-ask\n" in alias
 assert "~/.pi/agent/extensions/env-wrap/index.ts" in agent
-assert "shell-guard" not in agent
+assert "~/.pi/agent/extensions/shell-guard.ts" in agent
+assert "~/.pi/agent/extensions/run-clock.ts" in agent
+assert "herdr" not in agent.split("---")[1] and "moshi" not in agent
+assert agent.count("npm:pi-grok-cli") == 1
 assert "pi-codex-conversion" not in agent
 assert "pi-tasks" not in agent
 assert "request-telemetry" not in agent
@@ -466,10 +491,11 @@ assert guidelines == (
     "\n\n## Environment\n\n- Reports go to `~/.pi/artifacts`.\n"
 ), repr(guidelines)
 assert "an llm-as-a-verifier launch" in (root / "agent-scripts/provision-llm-verifier-venv.sh").read_text()
-assert "skills: design-craft, design-qa=auto, tdd, vendored, find-standards\n" in alias
+assert "skills: design-craft, design-qa=auto, tdd, vendored, find-standards\n" in alias, alias
+assert "unlocked-link" not in json.loads((root / "skills/symlinks.json").read_text())["links"]
 assert "inject-skills: \n" in alias
 assert "Run ~/.pi/agent/skills/exa/scripts/exa.sh in the pane." in alias
-assert "Users/tothemoon" not in alias
+assert str(Path.home()) not in alias
 assert "skills: none\n" in (root / "agents/none.md").read_text()
 lock = json.loads((root / "skills/.skill-lock.json").read_text())["skills"]
 assert lock["design-craft"] == {
@@ -541,15 +567,15 @@ grep -q "unknown local extension in an agent: ~/code/pi-ext/pi-unknown" "$NORMAL
 # folder tree; otherwise the sync fails and asks for a republish.
 printf -- '---\nmodel: anthropic/claude-opus-5\n---\n' > "$NORMALIZE_ROOT/agents/worker.md"
 MIRROR="$TEST_HOME/pstack-mirror"
-mkdir -p "$MIRROR/skills/statechart"
-printf 'statechart skill\n' > "$MIRROR/skills/statechart/SKILL.md"
+mkdir -p "$MIRROR/skills/why"
+printf 'why skill\n' > "$MIRROR/skills/why/SKILL.md"
 git -C "$MIRROR" init -q
 git -C "$MIRROR" add -A
 git -C "$MIRROR" -c user.name=test -c user.email=test@example.com commit -qm mirror
 MIRROR_COMMIT="$(git -C "$MIRROR" rev-parse HEAD)"
-MIRROR_TREE="$(git -C "$MIRROR" rev-parse HEAD:skills/statechart)"
+MIRROR_TREE="$(git -C "$MIRROR" rev-parse HEAD:skills/why)"
 write_pstack_lock() {
-  printf '{"version":3,"skills":{"statechart":{"source":"FasalZein/pi-pstack","sourceType":"github","sourceUrl":"https://github.com/FasalZein/pi-pstack.git","commit":"old","skillPath":"skills/statechart/SKILL.md","skillFolderHash":"%s"}}}\n' "$1" > "$NORMALIZE_ROOT/skills/.skill-lock.json"
+  printf '{"version":3,"skills":{"why":{"source":"FasalZein/pi-pstack","sourceType":"github","sourceUrl":"https://github.com/FasalZein/pi-pstack.git","commit":"old","skillPath":"skills/why/SKILL.md","skillFolderHash":"%s"}}}\n' "$1" > "$NORMALIZE_ROOT/skills/.skill-lock.json"
 }
 write_pstack_lock "$MIRROR_TREE"
 PSTACK_MIRROR_URL="file://$MIRROR" python3 "$NORMALIZE_ROOT/scripts/normalize-config.py"
@@ -557,7 +583,7 @@ python3 - "$NORMALIZE_ROOT/skills/.skill-lock.json" "$MIRROR_COMMIT" "$MIRROR_TR
 import json
 import sys
 
-entry = json.load(open(sys.argv[1]))["skills"]["statechart"]
+entry = json.load(open(sys.argv[1]))["skills"]["why"]
 assert entry["source"] == "FasalZein/pstack-skills", entry
 assert entry["sourceUrl"] == "https://github.com/FasalZein/pstack-skills.git", entry
 assert entry["commit"] == sys.argv[2], entry
@@ -611,17 +637,17 @@ done
 for directory in templates themes oxlint; do
   cp -R "$SYNC_REPO/$directory" "$LIVE_AGENT/$directory"
 done
-for agent in architect cleaner design-builder design github hardener researcher reviewer scout worker; do
+for agent in $(list agents); do
   cp "$SYNC_REPO/agents/$agent.md" "$LIVE_AGENT/agents/$agent.md"
 done
-for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+for skill in $(list vendoredSkills); do
   cp -R "$SYNC_REPO/skills/$skill" "$LIVE_AGENT/skills/$skill"
 done
 mkdir -p "$LIVE_AGENT/skills/emil-prototype"
 printf 'live-only skill\n' > "$LIVE_AGENT/skills/emil-prototype/SKILL.md"
-for doc in GLOSSARY.md agent-docs-review.md break-review.md crap-pipelines.md data-audit-review.md \
-  mutation-pipelines.md plan-review-gaps.md research-review.md security-review.md; do
-  { cat "$SYNC_REPO/docs/$doc"; printf '\nLive doc marker: %s.\n' "$doc"; } > "$LIVE_AGENT/docs/$doc"
+for doc in $(list docFiles); do
+  cp "$SYNC_REPO/docs/$doc" "$LIVE_AGENT/docs/$doc"
+  case "$doc" in *.md) printf '\nLive doc marker: %s.\n' "$doc" >> "$LIVE_AGENT/docs/$doc" ;; esac
 done
 printf 'host doc\n' > "$LIVE_AGENT/docs/host-tooling.md"
 python3 - "$SYNC_REPO/skills/symlinks.json" "$LIVE_AGENT/skills" <<'PY'
@@ -642,19 +668,20 @@ os.symlink("/tmp/retired-slices", target / "to-slices")
 os.symlink("../../../.agents/skills/deadbolt", target / "deadbolt")
 os.symlink("../../../.agents/skills/2password", target / "2password")
 PY
-for file in env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts lib/env.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts; do
+# background-runs is in the live setup: shell-guard.ts and env-wrap import its shared.ts.
+for file in $(list extensionFiles) $(list background runs extensionFiles); do
+  mkdir -p "$(dirname "$LIVE_AGENT/extensions/$file")"
   cp "$SYNC_REPO/extensions/$file" "$LIVE_AGENT/extensions/$file"
 done
-# Live ts-gate.ts imports the parser from shell-guard.ts too.
-sed 's#"./env-wrap/shell-segments.ts"#"./shell-guard.ts"#' "$SYNC_REPO/extensions/ts-gate.ts" > "$LIVE_AGENT/extensions/ts-gate.ts"
 printf '// host only\n' > "$LIVE_AGENT/extensions/child-ledger.ts"
-# Live core.ts imports the parser from shell-guard.ts; the sync must redirect it to shell-segments.ts.
-sed 's#"./shell-segments.ts"#"../shell-guard.ts"#' "$SYNC_REPO/extensions/env-wrap/core.ts" > "$LIVE_AGENT/extensions/env-wrap/core.ts"
+mkdir -p "$LIVE_AGENT/agent-path"
+cp -p "$SYNC_REPO/agent-path/grep" "$LIVE_AGENT/agent-path/grep"
+cp "$SYNC_REPO/package.json" "$LIVE_AGENT/package.json"
 # The live core.ts cites an owner report; the sync removes the citation.
 sed -i '' 's#owner rule 2026-11-17T13:16Z:#owner rule 2026-11-17T13:16Z (~/.pi/artifacts/x/owner-rules.md):#' "$LIVE_AGENT/extensions/env-wrap/core.ts"
 grep -q 'artifacts/x/owner-rules.md' "$LIVE_AGENT/extensions/env-wrap/core.ts"
-{ printf 'export const guardMarker = true;\n\n'; sed 1,3d "$SYNC_REPO/extensions/env-wrap/shell-segments.ts"; printf '\nexport function blockReason() {\n\treturn "host policy";\n}\n'; } > "$LIVE_AGENT/extensions/shell-guard.ts"
-for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/worktree-procs.sh lib/run-bounded lib/issue-update.sh; do
+for tool in $(list binFiles); do
+  mkdir -p "$(dirname "$LIVE_AGENT/bin/$tool")"
   { [ "$tool" = wt ] && printf '# Approved proposal: ~/.pi/artifacts/parent/x.md\n'; cat "$SYNC_REPO/bin/$tool"; } > "$LIVE_AGENT/bin/$tool"
   chmod "$(stat -f %Lp "$SYNC_REPO/bin/$tool")" "$LIVE_AGENT/bin/$tool"
 done
@@ -678,10 +705,10 @@ cp "$SYNC_REPO/agent-scripts/provision-llm-verifier-venv.sh" "$LIVE_AGENT/script
 for directory in templates themes oxlint; do
   printf 'live %s\n' "$directory" > "$LIVE_AGENT/$directory/live-sync-marker"
 done
-for agent in architect cleaner design-builder design github hardener researcher reviewer scout worker; do
+for agent in $(list agents); do
   printf '\nLive agent marker: %s.\n' "$agent" >> "$LIVE_AGENT/agents/$agent.md"
 done
-for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+for skill in $(list vendoredSkills); do
   printf 'live %s\n' "$skill" > "$LIVE_AGENT/skills/$skill/live-sync-marker"
 done
 python3 - "$LIVE_AGENT/settings.json" "$LIVE_AGENT/models.json" "$LIVE_AGENT/agents/scout.md" <<'PY'
@@ -754,10 +781,11 @@ for file in keybindings.json fancy-footer.json proxies.json AGENTS.md APPEND_SYS
   cmp "$LIVE_AGENT/$file" "$SYNC_REPO/$file"
 done
 cmp <(printf '{}\n') "$SYNC_REPO/trust.json"
-for doc in GLOSSARY.md agent-docs-review.md break-review.md crap-pipelines.md data-audit-review.md \
-  mutation-pipelines.md plan-review-gaps.md research-review.md security-review.md; do
-  cmp "$LIVE_AGENT/docs/$doc" "$SYNC_REPO/docs/$doc"
+for doc in $(list docFiles); do
+  # A doc that gets a licence notice appended starts with the live text.
+  head -c "$(wc -c < "$LIVE_AGENT/docs/$doc")" "$SYNC_REPO/docs/$doc" | cmp - "$LIVE_AGENT/docs/$doc"
 done
+grep -q 'Licence of the adapted work' "$SYNC_REPO/docs/break-review.md"
 test ! -e "$SYNC_REPO/docs/host-tooling.md"
 test -f "$SYNC_REPO/docs/workflow.md"
 test ! -e "$SYNC_REPO/agent-scripts/check.sh"
@@ -766,25 +794,24 @@ for directory in templates themes oxlint; do
   cmp "$LIVE_AGENT/$directory/live-sync-marker" "$SYNC_REPO/$directory/live-sync-marker"
 done
 cmp "$LIVE_AGENT/scripts/live-script" "$SYNC_REPO/agent-scripts/live-script"
-for agent in architect cleaner design-builder design github hardener researcher reviewer scout worker; do
+for agent in $(list agents); do
   grep -q "Live agent marker: $agent" "$SYNC_REPO/agents/$agent.md"
 done
-for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+for skill in $(list vendoredSkills); do
   cmp "$LIVE_AGENT/skills/$skill/live-sync-marker" "$SYNC_REPO/skills/$skill/live-sync-marker"
 done
 cmp "$LIVE_AGENT/extensions/pi-tps.ts" "$SYNC_REPO/extensions/pi-tps.ts"
 for file in env-wrap/index.ts env-wrap/jobs.ts env-wrap/secrets.ts env-wrap/apply-cached.ts lib/env.ts base64-scrub.ts pi-docs-hint.ts morph-indicator.ts; do
   cmp "$LIVE_AGENT/extensions/$file" "$SYNC_REPO/extensions/$file"
 done
-grep -q 'from "./env-wrap/shell-segments.ts"' "$SYNC_REPO/extensions/ts-gate.ts"
-! grep -q 'shell-guard' "$SYNC_REPO/extensions/ts-gate.ts"
+# shell-guard.ts ships as it is; env-wrap and ts-gate import the real file.
+cmp "$LIVE_AGENT/extensions/ts-gate.ts" "$SYNC_REPO/extensions/ts-gate.ts"
+cmp "$LIVE_AGENT/extensions/shell-guard.ts" "$SYNC_REPO/extensions/shell-guard.ts"
+grep -q 'from "../shell-guard.ts"' "$SYNC_REPO/extensions/env-wrap/core.ts"
+test ! -e "$SYNC_REPO/extensions/env-wrap/shell-segments.ts"
 test ! -e "$SYNC_REPO/extensions/child-ledger.ts"
-grep -q 'from "./shell-segments.ts"' "$SYNC_REPO/extensions/env-wrap/core.ts"
-! grep -q 'shell-guard' "$SYNC_REPO/extensions/env-wrap/core.ts"
-grep -q 'export function parseSegments' "$SYNC_REPO/extensions/env-wrap/shell-segments.ts"
-! grep -q 'guardMarker\|blockReason' "$SYNC_REPO/extensions/env-wrap/shell-segments.ts"
-test ! -e "$SYNC_REPO/extensions/shell-guard.ts"
-for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/worktree-procs.sh lib/run-bounded lib/issue-update.sh; do
+cmp "$LIVE_AGENT/agent-path/grep" "$SYNC_REPO/agent-path/grep"
+for tool in $(list binFiles); do
   cmp <(grep -v '^# Approved proposal' "$LIVE_AGENT/bin/$tool") "$SYNC_REPO/bin/$tool"
   test "$(stat -f %Lp "$LIVE_AGENT/bin/$tool")" = "$(stat -f %Lp "$SYNC_REPO/bin/$tool")"
 done
@@ -826,8 +853,8 @@ PY
 grep -q '"liveSyncMarker": true' "$SYNC_REPO/settings.json"
 test ! -e "$SYNC_REPO/skills/remove-me"
 test ! -e "$SYNC_REPO/extensions/remove-me"
-test "$(find "$SYNC_REPO/extensions" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "9"
-python3 "$SYNC_REPO/scripts/check-config.py" >/dev/null
+test "$(find "$SYNC_REPO/extensions" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" = "$({ list extensionFiles; list background runs extensionFiles; } | cut -d/ -f1 | sort -u | wc -l | tr -d ' ')"
+python3 "$SYNC_REPO/scripts/check-config.py" >"$TEST_HOME/check.out" || { cat "$TEST_HOME/check.out" >&2; exit 1; }
 python3 - "$SYNC_REPO/skills/managed-metadata.json" "$SYNC_REPO/skills/symlinks.json" <<'PY'
 import json
 import sys
@@ -845,5 +872,35 @@ if "to-spec" not in links:
 if {"to-prd", "to-slices", "folio", "deadbolt", "2password"} & links.keys():
     raise SystemExit("live sync retained a retired skill link")
 PY
+
+# When background-runs lands live (extensions/background-runs/, no bin/pibg), the same scripts ship it
+# instead of bin/pibg, and the checks pass with no script change.
+mkdir -p "$LIVE_AGENT/extensions/background-runs"
+for file in $(list background runs extensionFiles); do
+  printf 'import { scrub } from "../base64-scrub.ts";\nexport const marker = "%s";\n' "$file" > "$LIVE_AGENT/extensions/$file"
+done
+python3 - "$LIVE_AGENT/package.json" <<'PY'
+import json
+import sys
+
+data = json.load(open(sys.argv[1]))
+data["dependencies"] = {"xstate": "5.33.4"}
+open(sys.argv[1], "w").write(json.dumps(data, indent=2) + "\n")
+PY
+bash "$SYNC_REPO/scripts/sync-from-live.sh" "$LIVE_AGENT" >"$TEST_HOME/sync-runs" 2>&1 || { cat "$TEST_HOME/sync-runs" >&2; exit 1; }
+grep -q 'Background design: background-runs extension and bin/pibg' "$TEST_HOME/sync-runs"
+for file in $(list background runs extensionFiles); do
+  cmp "$LIVE_AGENT/extensions/$file" "$SYNC_REPO/extensions/$file"
+done
+test -x "$SYNC_REPO/bin/pibg"
+grep -q '"xstate": "5.33.4"' "$SYNC_REPO/package.json"
+python3 "$SYNC_REPO/scripts/check-config.py" >"$TEST_HOME/check.out" || { cat "$TEST_HOME/check.out" >&2; exit 1; }
+RUNS_HOME="$TEST_HOME/runs-home"
+mkdir -p "$RUNS_HOME/.pi/agent/bin"
+printf 'old pibg\n' > "$RUNS_HOME/.pi/agent/bin/pibg"
+HOME="$RUNS_HOME" PI_AGENT_DIR="$RUNS_HOME/.pi/agent" INSTALL_PI_PACKAGES=false INSTALL_CONFIG_DEPENDENCIES=false \
+  RESTORE_MANAGED_SKILLS=false bash "$SYNC_REPO/setup.sh" >/dev/null
+test -x "$RUNS_HOME/.pi/agent/bin/pibg"
+test -f "$RUNS_HOME/.pi/agent/extensions/background-runs/index.ts"
 
 echo "Isolated setup, normalization, and live-sync smoke tests passed."

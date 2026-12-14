@@ -8,7 +8,10 @@
 # Usage:
 #   wt new <branch> [repo]       sweep landed and idle worktrees, then create
 #                                the worktree (see Worktree path below)
-#                                from the integration branch tip and run
+#                                from the integration branch tip with
+#                                git twig new (copy-on-write clones of the
+#                                tracked files; fails when git-twig is not
+#                                on PATH) and run
 #                                git config wt.setup there. Last stdout line:
 #                                the worktree path. Refuses when a worktree for
 #                                the same leading issue number exists (prints
@@ -110,12 +113,12 @@ bad_args() { usage >&2; exit 2; }
 wt_gitdir() { git -C "$1" rev-parse --path-format=absolute --absolute-git-dir 2>/dev/null; }
 case "${1:-}" in
   -h|--help|help) usage; exit 0;;
-  new|land|retire) cmd=$1; [ $# -ge 2 ] && [ $# -le 3 ] || bad_args; arg=$2; repo=${3:-.};;
+  new|land|retire) cmd=$1; [ $# -ge 2 ] && [ $# -le 3 ] || bad_args; arg=$2; repo=${3-.};;
   check) cmd=$1; [ $# -eq 2 ] || bad_args; repo=$2;;
   *) bad_args;;
 esac
 
-common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "not a git repo: $repo"
+common=$([ -n "$repo" ] && git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "not a git repo: $repo"
 main=$(git -C "$repo" worktree list --porcelain | awk '/^worktree /{print substr($0,10); exit}')
 integ=$(git -C "$main" worktree list --porcelain | awk '/^branch /{print substr($0,19); exit} /^(detached|bare)?$/{exit}')
 [ -n "$integ" ] || die "the main checkout $main is detached; check out the integration branch first"
@@ -219,7 +222,7 @@ clone_deps() {
 }
 
 wt_new() {
-  local br=$1 issue path setup other record rc
+  local br=$1 issue path setup other record rc twig_out twig_why
   git check-ref-format --branch "$br" >/dev/null 2>&1 || die "invalid branch name: $br"
   # Sweep first; its report goes to stderr so stdout ends with the path.
   { "$here/worktrees-landed" "$main" --remove; "$here/worktrees-idle" "$main" --stop; } >&2
@@ -234,7 +237,22 @@ wt_new() {
   fi
   path=$(wt_path "$br")
   [ -e "$path" ] && die "path exists: $path"
-  git worktree add -q -b "$br" "$path" "$integ" >&2 || die "git worktree add failed"
+  # Twig makes a plain linked worktree (git worktree list/move/remove and the sweep see no
+  # difference) whose tracked files are copy-on-write clones; it writes with stock Git where it
+  # cannot clone. Required, no fallback: the owner chose Twig inside wt new (2026-12-01).
+  command -v git-twig >/dev/null 2>&1 || die "git twig is not installed (git-twig is not on PATH); wt new creates worktrees with git twig new"
+  # Twig clones only into an existing parent (else it falls back to stock Git); git worktree add
+  # created the parents itself.
+  mkdir -p "$(dirname "$path")" || die "cannot create the parent of $path"
+  # Twig names its reason for a stock Git fallback (no copy-on-write, no disk saved) only in its
+  # trace: run it traced, pass on its other lines and turn that reason into one notice. Its stdout
+  # ("HEAD is now at") goes to stderr too, so stdout stays the path. A caller's TWIG_TRACE=1 keeps
+  # the whole trace. On failure the whole output comes before the error.
+  twig_out=$(TWIG_TRACE=1 git twig new -b "$br" "$path" "$integ" 2>&1) || { printf '%s\n' "$twig_out" >&2; die "git twig new failed"; }
+  if [ "${TWIG_TRACE:-}" = 1 ]; then printf '%s\n' "$twig_out" >&2
+  else printf '%s\n' "$twig_out" | grep -v '^git-twig: ' >&2; fi
+  twig_why=$(printf '%s\n' "$twig_out" | sed -n 's/^git-twig: stock Git: //p' | head -n 1)
+  [ -z "$twig_why" ] || echo "wt: Twig used plain git (no copy-on-write): $twig_why" >&2
   setup=$(git config --get wt.setup)
   # The record wt check reads: "running <pid>", then "ok" or "failed <exit>".
   # Written before the clone, so wt check reports the worktree as unfinished.

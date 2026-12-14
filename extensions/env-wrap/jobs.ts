@@ -50,7 +50,8 @@
 // again at a later start (or at its owner's quit when the owner lives).
 // Groups that were never recorded (devenv daemons, herdr lanes, subagent
 // children) are not touched. pibg jobs of the session stop through
-// `pibg stop --mine`.
+// `pibg stop --mine`. Background runs (extensions/background-runs) are
+// recorded here too: their shell's first line is the record line.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";

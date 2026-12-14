@@ -43,7 +43,9 @@ function setup() {
 	const run = (bundleText: string, name = "bundle.md"): Run => {
 		const file = join(root, name);
 		writeFileSync(file, bundleText);
-		const r = spawnSync(LANE, [file, main], { cwd: root, encoding: "utf8" });
+		// Empty WT_ROOT: wt falls back to <main-parent>/main-wt inside the test root. An inherited
+		// WT_ROOT would put the lanes in the user's own worktree folder.
+		const r = spawnSync(LANE, [file, main], { cwd: root, encoding: "utf8", env: { ...process.env, WT_ROOT: "" } });
 		return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 	};
 	const worktrees = () => git(main, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("branch "));

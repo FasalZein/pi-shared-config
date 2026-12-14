@@ -8,6 +8,8 @@ INSTALL_CONFIG_DEPENDENCIES="${INSTALL_CONFIG_DEPENDENCIES:-true}"
 RESTORE_MANAGED_SKILLS="${RESTORE_MANAGED_SKILLS:-true}"
 # The skills CLI version whose project lock format scripts/skill-lock-to-local.py writes.
 SKILLS_CLI="skills@1.9.0"
+# Every list of shipped items lives in scripts/ship-lists.json.
+list() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); [v:=v[k] for k in sys.argv[2:]]; print(v if isinstance(v, str) else "\n".join(v))' "$SCRIPT_DIR/scripts/ship-lists.json" "$@"; }
 
 copy_file() {
   local src="$1"
@@ -62,6 +64,12 @@ echo ""
 
 mkdir -p "$PI_AGENT_DIR"
 
+# models.json is replaced on every run; an existing file is kept as a timestamped backup first.
+if [[ -f "$PI_AGENT_DIR/models.json" ]] && ! cmp -s "$SCRIPT_DIR/models.json" "$PI_AGENT_DIR/models.json"; then
+  models_backup="$PI_AGENT_DIR/models.json.backup-$(date +%Y%m%d%H%M%S)"
+  cp "$PI_AGENT_DIR/models.json" "$models_backup"
+  echo "==> Previous models.json: $models_backup"
+fi
 copy_file "$SCRIPT_DIR/models.json" "$PI_AGENT_DIR/models.json"
 
 if [[ -f "$PI_AGENT_DIR/settings.json" ]]; then
@@ -91,11 +99,14 @@ done
 copy_dir_contents "$SCRIPT_DIR/agent-scripts" "$PI_AGENT_DIR/scripts"
 # Worktree and job tools. The copy is additive, so other tools in this directory stay.
 copy_dir_contents "$SCRIPT_DIR/bin" "$PI_AGENT_DIR/bin"
-for tool in wt worktrees-landed worktrees-idle ralph-lane pibg review-lint issue-update lib/run-bounded; do
+(cd "$SCRIPT_DIR/bin" && find . -type f ! -name '*.sh') | while IFS= read -r tool; do
   chmod +x "$PI_AGENT_DIR/bin/$tool"
 done
+# agent-path holds the grep swap; env-wrap puts it first on PATH for agents' bash calls only.
+copy_dir_contents "$SCRIPT_DIR/agent-path" "$PI_AGENT_DIR/agent-path"
+chmod +x "$PI_AGENT_DIR"/agent-path/*
 # The agent copy is additive, so remove retired roles that an older restore installed.
-rm -f "$PI_AGENT_DIR/agents/forge.md"
+while IFS= read -r agent; do rm -f "$PI_AGENT_DIR/agents/$agent.md"; done < <(list retiredAgents)
 
 echo "==> Replacing local extensions with the retained portable files"
 if [[ -d "$PI_AGENT_DIR/extensions" ]]; then
@@ -107,7 +118,8 @@ copy_dir_contents "$SCRIPT_DIR/extensions" "$PI_AGENT_DIR/extensions"
 
 if [[ "$INSTALL_CONFIG_DEPENDENCIES" == "true" ]]; then
   if command -v npm >/dev/null 2>&1; then
-    echo "==> Installing regenerable configuration dependencies"
+    # package.json holds oxlint and the runtime dependencies of the shipped extensions (xstate for background-runs).
+    echo "==> Installing configuration and extension dependencies"
     (cd "$PI_AGENT_DIR" && npm install --ignore-scripts --no-package-lock --no-audit --no-fund)
   else
     echo "Error: npm is required to install configuration dependencies" >&2
@@ -127,14 +139,14 @@ fi
 echo "==> Applying local skill adaptations to the shared skill store"
 python3 "$SCRIPT_DIR/scripts/skill-adaptations.py" apply --store "$HOME/.agents/skills"
 copy_file "$SCRIPT_DIR/skills/.skill-lock.json" "$HOME/.agents/.skill-lock.json"
-for skill in msw browser-checks build-rules data-plane agentsmd find-standards pi-session-reader; do
+while IFS= read -r skill; do
   # An older restore linked some of these names into the shared skill store; copying through
   # that link would write into the store's lock-managed copy, so remove the link first.
   if [[ -L "$PI_AGENT_DIR/skills/$skill" ]]; then
     rm "$PI_AGENT_DIR/skills/$skill"
   fi
   copy_dir_contents "$SCRIPT_DIR/skills/$skill" "$PI_AGENT_DIR/skills/$skill"
-done
+done < <(list vendoredSkills)
 python3 - "$SCRIPT_DIR/skills/symlinks.json" "$PI_AGENT_DIR/skills" <<'PY'
 import json
 import os

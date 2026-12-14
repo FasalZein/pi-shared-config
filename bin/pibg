@@ -1,6 +1,11 @@
 #!/bin/bash
-# pibg: start and stop the agent's own background processes by name, so no agent
-# needs pkill or killall (spec docs/specs/workflow-program-2026-11.md, F27, W32).
+# pibg: start and stop background processes by name, so no agent needs pkill or
+# killall (spec docs/specs/workflow-program-2026-11.md, F27, W32).
+#
+# For: the server and share jobs of bin/proto-serve, and a dev server that
+# `proto-serve share <port>` should share. Any other long command: in a session
+# with background runs, the bash tool (it moves to the background after 30 s);
+# elsewhere, run it in the foreground with a timeout.
 #
 # Usage:
 #   pibg start <name> -- <command> [args...]
@@ -47,7 +52,7 @@
 set -u
 
 usage() {
-	sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '5,21p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 }
 die() { echo "pibg: $*" >&2; exit 1; }

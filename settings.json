@@ -1,7 +1,7 @@
 {
   "defaultProvider": "anthropic",
   "defaultModel": "claude-opus-5-5",
-  "defaultThinkingLevel": "medium",
+  "defaultThinkingLevel": "high",
   "enabledModels": [
     "anthropic/claude-opus-4-6",
     "anthropic/claude-opus-4-8",
@@ -48,12 +48,12 @@
     "git:github.com/FasalZein/pi-markdown-blocks",
     "git:github.com/FasalZein/pi-emphasis-dev"
   ],
-  "lastChangelogVersion": "1.6.1",
+  "lastChangelogVersion": "1.8.0",
   "extensions": [],
   "hideThinkingBlock": false,
   "theme": "tokyonight",
   "gptConfig": {
-    "fastMode": false,
+    "fastMode": true,
     "personality": "none",
     "verbosity": "low",
     "summary": "auto",

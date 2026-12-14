@@ -1,48 +1,32 @@
 # Verification brief templates
 
-Paste the matching block into the child's brief and fill the `<...>` fields. The skills ship from FasalZein/pi-pstack; the brief names their absolute paths, so the child reads them without skill expansion. A **verify skill** is the project-local skill named on the `Verified code:` line of the repository's `AGENTS.md`.
+Paste the matching block into the child's brief and fill the `<...>` fields.
 
 ## TLA+ engine
 
-tla-ts is the only TLA+ engine; no Java runs. It is a TLA+ model checker for Node, a port of TLC that takes TLC's options and prints TLC's output format. Nix installs it (nix-platform `packages/tla-ts.nix` pins the exact version), so a check downloads nothing. Run `tla-ts <Spec>.tla`: it reads `<Spec>.cfg` beside the spec and exits 12 on an invariant violation. The version stays pinned in that one place, because a model checker that passes wrongly is the dangerous failure; a version change is its own slice.
+everystate is the only TLA+ engine: install no Java or TLC. Its exit statuses are those in `everystate -help`, plus 255 for an evaluation error in the spec; any other non-zero status is an engine error, not a pass.
 
-tla-ts is new and no TLC runs beside it. Report the distinct-state count of each config, and prove for a new spec that its check can fail.
+- Before you trust a pass, break the property (a Break) and see the expected exit status and invariant.
+- Report each config's verdict and distinct-state count.
+- Never run a version below 0.4.3 (0.4.1 reported a false pass).
+- A liveness violation does not name the property: check one PROPERTY per config.
+- An everystate version change is its own slice, and it reruns every verify skill's configs and Break rows.
+- With JAVA or TLA2TOOLS unset, run no `statechart` chart: the skill would download everystate through `npx`.
+- Install nothing. Without everystate on PATH: report "BLOCKED: everystate not installed". With JAVA or TLA2TOOLS unset only the chart is blocked: report "chart BLOCKED: JAVA and TLA2TOOLS unset", and tell each counterexample as steps in the code's words.
 
-A `statechart` chart also runs tla-ts: the skill spawns `$JAVA` with `$TLA2TOOLS`, and Nix sets JAVA to `tla-ts-174` (tla-ts in TLC 1.7.4 mode) and TLA2TOOLS to a jar path that is never read. When `tla-ts` is not on PATH, or JAVA or TLA2TOOLS is unset, install nothing: report "BLOCKED: tla-ts not installed" (for a chart: "chart BLOCKED: JAVA and TLA2TOOLS unset"), and tell each counterexample as steps in the code's words, from the tla-ts trace when one ran.
+## Create, Lean and Maintain (formal-verifier)
 
-Each worker block carries one engine line that points here.
+Launch the `formal-verifier` agent; it holds the tool table, the rules of each mode and the checks it runs. Brief it with one line below plus the tail, and nothing else; only it writes into ~/.pi/artifacts/formal-verifier/.
 
-## Create (worker)
+- Create, when the owner names a promise to verify. Brief: `Create. Area: <area>. Promise to verify: <one sentence>.`
+- Lean, for one small pure function. Brief: `Lean. Function: <path and name>. Rule: <one sentence>.`
+- Maintain, for a verify-skill update and for the verification gate before a landing, as its own slice. Brief: `Maintain. Verify skill: <verify skill path>.`
+- An implicit-to-explicit sweep, or a brief whose main job is the state ledger, fits no mode: send it to a worker with /skill:implicit-to-explicit.
 
-Use after the owner sends an R1 or R1b prompt and names the promise.
-
-| Question type | Default tool |
-|---|---|
-| Order of events or races, any language | TLA+ through the Nix-installed tla-ts |
-| TypeScript, Python and Rust functions, parsers and round trips | Hegel (`@hegeldev/hegel`, `hegeltest` on PyPI and crates.io); pin the exact version (generated inputs, not a proof) |
-| Rust panics, overflow and unsafe code | Kani |
-| Shell | a TLA+ model of the protocol plus a reproduction on the real code |
-
-Other tools need the owner's request.
-
-```
-Task: read ~/.pi/agent/skills/create-formal-verification-skill/SKILL.md and ~/.pi/agent/skills/statechart/SKILL.md. Follow the first for <area>.
-Promise to verify: <one sentence>. The owner chose it; ask nothing.
-TLA+ engine: run each TLA+ check with `tla-ts <Spec>.tla` (installed by Nix). Before the first run, read "TLA+ engine" in ~/.pi/agent/templates/verification-briefs.md: it covers a new spec, charts, and what to report when tla-ts is missing.
-Break the property with an uncommitted edit, revert it with the edit tool, and confirm `git diff --stat` lists only verification files before you commit.
-Handoff: add one line to the repository's AGENTS.md, in this form, with the paths the generated skill covers and its path: "Verified code: <covered paths>. Before you change it, read <verify skill path>/SKILL.md and run its check."
-Commit to the current branch.
-```
-
-## Maintain (worker, own slice)
-
-Use for an R2 prompt, and for the verification gate before a landing.
+Tail, the one place that says whether the run lands:
 
 ```
-Task: read ~/.pi/agent/skills/maintain-formal-verification-skill/SKILL.md and ~/.pi/agent/skills/statechart/SKILL.md. Follow the first for the verify skill at <verify skill path>.
-TLA+ engine: run each TLA+ check with `tla-ts <Spec>.tla` (installed by Nix). Before the first run, read "TLA+ engine" in ~/.pi/agent/templates/verification-briefs.md: it covers a new spec, charts, and what to report when tla-ts is missing.
-Revert each break you make to prove a check, and confirm `git diff --stat` lists only verification files before you commit.
-Commit the verification updates alone; product code stays unchanged. When the covered paths change, update the "Verified code:" line in AGENTS.md in the same commit. Report each check as in sync, updated, bug, or blocked.
+Worktree: <path>. Landing: <"you land with wt land; the user approved it on <date>" | "you do not land; the parent lands">. The repository's whole test suite is the landing's: do not run it.
 ```
 
 ## Ticket on covered code (worker snippet)

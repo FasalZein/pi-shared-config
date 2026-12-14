@@ -1,0 +1,196 @@
+#!/bin/bash
+# grep swap (owner decision 2026-12-11, "Swap grep for rg silently"). This file sits in
+# ~/.pi/agent/agent-path, which only agents' bash calls get first on PATH (env-wrap binHook puts it
+# before ~/.pi/agent/bin); the owner's PATH holds bin, not agent-path. As a second guard it only acts
+# when PI_CODING_AGENT is set (pi sets it for agents).
+#
+# A recursive grep whose flags it knows runs the searcher (rg) only to LIST the files that contain one
+# of the literal patterns, a superset of the files where grep can print anything. Then the real grep
+# runs, without -r, on that sorted list: grep itself prints every line, binary note and exit code.
+# Every other call, and every doubt, execs the real grep unchanged.
+#
+# Settings: PI_GREP_SWAP=0 turns it off. PI_GREP_SEARCHER: the searcher (default rg; it must take
+# ripgrep's flags). PI_GREP_SWAP_TRACE (tests only): a file that gets a line when a call swaps.
+#
+# The real grep is the next grep on PATH after this script's own folder (a repository's .envrc or devenv
+# may put its own grep there, GNU grep from nix), or /usr/bin/grep when there is none. Entries before our
+# own folder, and every grep that is this same file (agent-path twice, a symlink to it), are skipped.
+# The swap is proven only against BSD grep: when the next grep is not /usr/bin/grep it runs unchanged.
+self=$0
+case $self in */*) ;; *) self=$(type -P -- "$self") || self=$BASH_SOURCE ;; esac
+real= past=0
+# The trailing colon keeps a trailing empty entry (the cwd); an unset PATH searches nothing.
+pdirs=()
+[ -z "${PATH+x}" ] || IFS=: read -r -a pdirs <<<"$PATH:"
+for d in "${pdirs[@]}"; do
+	[ -n "$d" ] || d=.
+	c=$d/grep
+	if [ "$c" -ef "$self" ]; then past=1; continue; fi
+	[ $past = 1 ] && [ -f "$c" ] && [ -x "$c" ] && { real=$c; break; }
+done
+# Not on PATH by itself (called by its full path): the first grep on PATH that is not this file.
+if [ $past = 0 ]; then
+	for d in "${pdirs[@]}"; do
+		[ -n "$d" ] || d=.
+		c=$d/grep
+		[ -f "$c" ] && [ -x "$c" ] && [ ! "$c" -ef "$self" ] && { real=$c; break; }
+	done
+fi
+[ -n "$real" ] || real=/usr/bin/grep
+[ "$real" -ef /usr/bin/grep ] || exec "$real" "$@"
+# GREP_OPTIONS: BSD grep reads it, and its flags (-v, -c, --exclude-dir) would act on the swap's file list.
+[ -n "${PI_CODING_AGENT-}" ] && [ "${PI_GREP_SWAP-1}" != 0 ] && [ -z "${POSIXLY_CORRECT+x}" ] && [ -z "${GREP_OPTIONS+x}" ] || exec "$real" "$@"
+case " $* " in *" -"[!-]*|*" --rec"*) ;; *) exec "$real" "$@" ;; esac
+
+fallback() { exec "$real" "$@"; }
+# -m: only a plain positive count. With -m 0 (or -1, 00) BSD grep prints the first line of every file it
+# reads, also files without the pattern, which the swap's list leaves out.
+count_ok() { case $1 in [1-9] | [1-9][0-9] | [1-9][0-9][0-9] | [1-9][0-9][0-9][0-9] | [1-9][0-9][0-9][0-9][0-9]) return 0 ;; esac; return 1; }
+rec=0 icase=0 fixed=0 regex=0 nofile=0
+opts=() pats=() pos=()
+args=("$@")
+n=${#args[@]}
+k=0
+while [ $k -lt $n ]; do
+	a=${args[$k]}
+	k=$((k + 1))
+	case $a in
+	--) while [ $k -lt $n ]; do pos+=("${args[$k]}"); k=$((k + 1)); done ;;
+	--recursive) rec=1 ;;
+	--ignore-case) icase=1; opts+=("$a") ;;
+	--fixed-strings) fixed=1; opts+=("$a") ;;
+	--basic-regexp | --extended-regexp) regex=1; opts+=("$a") ;;
+	--line-number | --files-with-matches | --with-filename | --no-filename | --word-regexp | --line-regexp | \
+		--only-matching | --no-messages | --quiet | --silent | --text | --byte-offset | --line-buffered | --null | \
+		--color | --colour | --color=* | --colour=* | --context | --context=*) opts+=("$a") ;;
+	--include=* | --exclude=*) case ${a#*=} in */*) fallback "$@" ;; esac; opts+=("$a") ;;
+	--include | --exclude)
+		[ $k -lt $n ] || fallback "$@"
+		v=${args[$k]}; k=$((k + 1))
+		case $v in */*) fallback "$@" ;; esac
+		opts+=("$a=$v") ;;
+	--max-count=*) count_ok "${a#*=}" || fallback "$@"; opts+=("$a") ;;
+	--after-context=* | --before-context=*) opts+=("$a") ;;
+	--after-context | --before-context | --max-count)
+		[ $k -lt $n ] || fallback "$@"
+		[ "$a" != --max-count ] || count_ok "${args[$k]}" || fallback "$@"
+		opts+=("$a=${args[$k]}"); k=$((k + 1)) ;;
+	--regexp=*) pats+=("${a#--regexp=}") ;;
+	--regexp)
+		[ $k -lt $n ] || fallback "$@"
+		pats+=("${args[$k]}"); k=$((k + 1)) ;;
+	--*) fallback "$@" ;;
+	-?*)
+		c=1
+		while [ $c -lt ${#a} ]; do
+			ch=${a:$c:1}
+			c=$((c + 1))
+			case $ch in
+			r | R) rec=1 ;;
+			i) icase=1; opts+=(-i) ;;
+			F) fixed=1; opts+=(-F) ;;
+			E | G) regex=1; opts+=("-$ch") ;;
+			n | l | H | h | w | x | o | s | q | a | I | b) opts+=("-$ch") ;;
+			A | B | C | m | e)
+				v=${a:$c}
+				if [ -z "$v" ]; then
+					[ $k -lt $n ] || fallback "$@"
+					v=${args[$k]}; k=$((k + 1))
+				fi
+				[ "$ch" != m ] || count_ok "$v" || fallback "$@"
+				if [ "$ch" = e ]; then pats+=("$v"); else opts+=("-$ch" "$v"); fi
+				break ;;
+			*) fallback "$@" ;;
+			esac
+		done ;;
+	*) pos+=("$a") ;;
+	esac
+done
+[ $rec = 1 ] || fallback "$@"
+if [ ${#pats[@]} -eq 0 ]; then
+	[ ${#pos[@]} -gt 0 ] || fallback "$@"
+	pats=("${pos[0]}")
+	pos=("${pos[@]:1}")
+fi
+[ ${#pos[@]} -gt 0 ] || pos=(.)
+
+# Each pattern must be a literal of printable ASCII: a fixed string under -F alone, or a string with no
+# character that is special in grep's basic or extended syntax. ASCII only, because in a UTF-8 locale
+# BSD grep reads an invalid byte as its Latin-1 character, so 'é' matches byte E9 where rg does not.
+nl='
+'
+for p in "${pats[@]}"; do
+	case $p in "" | *"$nl"*) fallback "$@" ;; esac
+	case $p in *[\\.\[\]*^$+?\(\)\{\}\|]*) [ $fixed = 1 ] && [ $regex = 0 ] || fallback "$@" ;; esac
+	if [ -n "$(printf %s "$p" | LC_ALL=C /usr/bin/tr -d '\040-\176')" ]; then fallback "$@"; fi
+done
+for r in "${pos[@]}"; do
+	case $r in -*) fallback "$@" ;; esac
+	[ -d "$r" ] && [ ! -L "$r" ] || fallback "$@"
+done
+searcher=${PI_GREP_SEARCHER:-rg}
+command -v "$searcher" >/dev/null 2>&1 || fallback "$@"
+
+# The temp folder, by its resolved absolute path, must lie outside every root: else the searcher also
+# lists the sentinel by a second path (./grep-swap.X/sentinel) and grep would read a deleted file.
+tbase=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P) || fallback "$@"
+for r in "${pos[@]}"; do
+	rp=$(CDPATH= cd -P -- "$r" 2>/dev/null && pwd -P) || fallback "$@"
+	case $rp in /) fallback "$@" ;; esac
+	case $tbase/ in "$rp"/*) fallback "$@" ;; esac
+done
+tmp=$(/usr/bin/mktemp -d "$tbase/grep-swap.XXXXXX" 2>/dev/null) || fallback "$@"
+trap '/bin/rm -rf "$tmp"' EXIT
+bail() { /bin/rm -rf "$tmp"; trap - EXIT; fallback "$@"; }
+# The searcher must prove it is a working ripgrep before its "no match" counts: the call also searches a
+# sentinel file that holds every pattern, so a real rg always lists it and exits 0 with nothing on stderr.
+# Any other answer (false, true, ls, a stub, an error) runs the real grep. Its stdin is closed.
+sentinel=$tmp/sentinel
+printf '%s\n' "${pats[@]}" >"$sentinel" || bail "$@"
+sargs=(--no-config -uu -a -E none -l -0 -F)
+[ $icase = 1 ] && sargs+=(-i)
+for p in "${pats[@]}"; do sargs+=(-e "$p"); done
+# Helpers run by their full path: BSD tools as the swap was proven with, whatever PATH holds.
+# The roots must hold nothing but regular files, folders and symlinks: grep fails on a socket and blocks
+# on a FIFO, where the searcher skips both. find walks the tree (without following symlinks, as grep -r)
+# at the same time as the searcher; any special file, find error or find output runs the real grep.
+/usr/bin/find "${pos[@]}" ! -type f ! -type d ! -type l -print -quit </dev/null >"$tmp/special" 2>&1 &
+fpid=$!
+"$searcher" "${sargs[@]}" -- "$sentinel" "${pos[@]}" </dev/null 2>"$tmp/err" | LC_ALL=C /usr/bin/sort -z >"$tmp/list"
+codes=("${PIPESTATUS[@]}")
+wait "$fpid" || bail "$@"
+[ ! -s "$tmp/special" ] || bail "$@"
+[ "${codes[0]}:${codes[1]}" = 0:0 ] && [ ! -s "$tmp/err" ] || bail "$@"
+files=()
+seen=0
+while IFS= read -r -d '' f; do
+	if [ "$f" = "$sentinel" ]; then seen=1; else files+=("$f"); fi
+done <"$tmp/list"
+[ $seen = 1 ] || bail "$@"
+/bin/rm -rf "$tmp"
+trap - EXIT
+if [ ${#files[@]} -eq 0 ]; then
+	[ -n "${PI_GREP_SWAP_TRACE-}" ] && printf 'swapped\n' >>"$PI_GREP_SWAP_TRACE"
+	exit 1
+fi
+eargs=()
+for p in "${pats[@]}"; do eargs+=(-e "$p"); done
+# The argument list must fit in ARG_MAX (getconf ARG_MAX: 1048576 on this Mac), which also holds the
+# environment: count bytes (LC_ALL=C), not characters, for each string plus its NUL and its pointer.
+# The environment is counted as a child gets it (env -0: exported functions as BASH_FUNC_name%% too).
+fits() {
+	local LC_ALL=C x left bytes count
+	left=$(/usr/bin/getconf ARG_MAX 2>/dev/null) || return 1
+	left=$((left - 4096))
+	bytes=$(/usr/bin/env -0 | /usr/bin/wc -c) && count=$(/usr/bin/env -0 | /usr/bin/tr -cd '\000' | /usr/bin/wc -c) || return 1
+	[ "$bytes" -gt 0 ] && [ "$count" -gt 0 ] || return 1
+	left=$((left - bytes - count * 8))
+	for x in "$real" -H "${opts[@]}" "${eargs[@]}" -- "${files[@]}"; do left=$((left - ${#x} - 9)); done
+	[ $left -gt 0 ]
+}
+fits || fallback "$@"
+[ -n "${PI_GREP_SWAP_TRACE-}" ] && printf 'swapped\n' >>"$PI_GREP_SWAP_TRACE"
+# If the exec still fails (E2BIG or anything else), bash names the error and the real grep runs the call.
+shopt -s execfail
+exec "$real" -H "${opts[@]}" "${eargs[@]}" -- "${files[@]}"
+fallback "$@"

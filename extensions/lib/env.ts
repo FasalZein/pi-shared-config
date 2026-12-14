@@ -3,7 +3,7 @@
 // never loads this file as an extension.
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 /**
  * The home that bash expands `~` to: $HOME when set, else the account's home. This is Node's os.homedir()
@@ -11,6 +11,19 @@ import { delimiter, join } from "node:path";
  */
 export function currentHome(): string {
 	return process.env.HOME || homedir();
+}
+
+/** The nearest .envrc at or above dir (the filesystem root is not checked). */
+export function findEnvrc(dir: string): string | undefined {
+	for (let d = dir; dirname(d) !== d; d = dirname(d)) {
+		const rc = join(d, ".envrc");
+		try {
+			if (statSync(rc).isFile()) return rc;
+		} catch {
+			// No .envrc here: look one level up.
+		}
+	}
+	return undefined;
 }
 
 /** The first executable file `name` in the folders of `path` (a PATH value), as the shell finds it. */

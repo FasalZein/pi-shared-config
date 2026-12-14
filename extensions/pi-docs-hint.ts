@@ -1,5 +1,5 @@
 /**
- * pi docs hint (pi-agent-config#27, spec F14, decisions W19, W35).
+ * pi docs hint (spec F14, decisions W19, W35).
  *
  * Agents read pi's compiled dist/ code to learn how pi works, at a cost of
  * about 80k tokens over 5 children (spec C8). The docs folder answers most of

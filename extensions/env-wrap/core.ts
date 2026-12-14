@@ -34,7 +34,8 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { inflateSync } from "node:zlib";
-import { parseSegments } from "./shell-segments.ts";
+import { findEnvrc } from "../lib/env.ts";
+import { parseSegments } from "../shell-guard.ts";
 import { holdSecretValues, isSecretName, SECRET_ENDINGS } from "./secrets.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -157,22 +158,8 @@ const isDir = (p: string) => {
 		return false;
 	}
 };
-const isFile = (p: string) => {
-	try {
-		return statSync(p).isFile();
-	} catch {
-		return false;
-	}
-};
 
-/** The nearest .envrc at or above dir (the filesystem root is not checked). */
-export function findEnvrc(dir: string): string | undefined {
-	for (let d = dir; dirname(d) !== d; d = dirname(d)) {
-		const rc = join(d, ".envrc");
-		if (isFile(rc)) return rc;
-	}
-	return undefined;
-}
+export { findEnvrc };
 
 const SKIP = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "builtin", "command"]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -248,18 +235,22 @@ function statSig(paths: string[]): string {
 }
 
 /**
- * Shell function that puts dir first on PATH exactly once. pi prepends its bin
- * dir to the spawn env, but cleanBase restores the pre-direnv PATH (which can
- * lack it) and an .envrc can replace PATH. pi's design puts the dir first, so
- * its tools (wt, pibg) win over same-named tools from a devenv.
+ * Shell function that puts dirs first on PATH, in order, each exactly once. pi
+ * prepends its bin dir to the spawn env, but cleanBase restores the pre-direnv
+ * PATH (which can lack it) and an .envrc can replace PATH. pi's design puts the
+ * dir first, so its tools (wt, proto-serve) win over same-named tools from a devenv.
+ * The agent-only dir (agent-path: the grep swap) goes before it; it is on no
+ * PATH but agents' bash calls.
  */
-function binHook(dir: string): string {
+function binHook(dirs: string[]): string {
 	return [
 		"__envwrap_bin() {",
-		'  local p=":${PATH-}:" b=' + q(dir),
-		'  while [[ "$p" == *":$b:"* ]]; do p="${p//":$b:"/:}"; done',
+		'  local p=":${PATH-}:" b',
+		"  for b in " + dirs.map(q).join(" ") + "; do",
+		'    while [[ "$p" == *":$b:"* ]]; do p="${p//":$b:"/:}"; done',
+		"  done",
 		'  p="${p#:}"; p="${p%:}"',
-		'  export PATH="$b${p:+:$p}"',
+		'  export PATH=' + q(dirs.join(":")) + '"${p:+:$p}"',
 		"}",
 	].join("\n");
 }
@@ -315,14 +306,17 @@ export class EnvWrap {
 	readonly home: string;
 	/** A dir every command gets first on PATH, exactly once (pi's agent bin). */
 	readonly bin?: string;
+	/** A dir only agents' bash calls get, first on PATH before bin, exactly once. */
+	readonly agentPath?: string;
 	private memory = new Map<string, Entry>();
 	private calls = 0;
 
-	constructor(opts: { stateDir: string; direnv?: string; home?: string; bin?: string }) {
+	constructor(opts: { stateDir: string; direnv?: string; home?: string; bin?: string; agentPath?: string }) {
 		this.stateDir = opts.stateDir;
 		this.direnv = opts.direnv ?? "direnv";
 		this.home = opts.home ?? process.env.HOME ?? "/";
 		this.bin = opts.bin;
+		this.agentPath = opts.agentPath;
 	}
 
 	/**
@@ -519,7 +513,8 @@ export class EnvWrap {
 				// From cmd, not prepare's command: a shellCommandPrefix can add a literal cd.
 				const keys = literalKeys(cmd, this.home);
 				if (keys.length) parts.push('__envwrap_islit() { case "$1" in ' + keys.map(q).join("|") + ") return 0;; esac; return 1; }");
-				if (this.bin) parts.push(binHook(this.bin));
+				const first = [this.agentPath, this.bin].filter((d): d is string => !!d);
+				if (first.length) parts.push(binHook(first));
 				if (branches.length) parts.push('__envwrap_load() {\ncase "$1" in\n' + branches.join("\n") + "\n*) return 1;;\nesac\n}");
 				if (notes.length) parts.push("printf '%s\\n' " + notes.map(q).join(" ") + " >&2");
 				parts.push("__envwrap_lit=1", "__envwrap_switch");

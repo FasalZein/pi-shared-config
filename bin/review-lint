@@ -13,9 +13,30 @@
 # Bold or italic marks around it are ignored. Text inside inline code is not
 # a field, so a quoted `Reachable:` does not count. An empty value (after the
 # marks are removed) or the template's <...> placeholder counts as missing.
-# Exit: 0 every P0/P1 finding has the field (or there is none); 1 one or more
-# findings lack it (one line per finding on stdout); 2 usage error, unreadable
-# file, or no "## Findings" section.
+# It also checks the verdict against the findings (reviewer.md: NEEDS-CHANGES
+# needs an open P0 or P1; APPROVE has none) and, for each lens doc named under
+# "## Scope", the report shape that lens asks for:
+#   agent-docs-review.md: a table whose header has line range (any column
+#     with "line", such as File:lines), action, tokens.
+#   break-review.md: "## Intent" and "## Dropped (not reproduced)"; each P0/P1
+#     finding tagged break holds a `command`, an Output: and a Required: field.
+#   data-audit-review.md: "## Figures" with the header page | label | printed |
+#     rebuilt (full precision) | source | PASS/FAIL; a totals line whose PASS and
+#     FAIL counts equal the rows; each FAIL row's label appears under Findings.
+#   research-review.md: "## Claims" with the header claim (short) | report
+#     location | source opened | verdict...; each verdict is supported, partly,
+#     not supported or not found; no row has an empty source opened cell.
+# Severity note (report only): each P2 note under "## Notes" (a top-level
+# bullet that starts with [P2], bold allowed, with its indented continuation
+# lines, outside code fences) is searched, case-insensitively and with inline
+# code removed, for the phrases of P1_WORDING below: wording that reviewer.md
+# "Severity and verdict" rates P1 (a silent write, a false pass, a leftover
+# temporary folder). A matching note without a non-empty "Severity kept:
+# <reason>" field gets one "note:" line on stdout, before every other line; it
+# names the note by its first 60 characters, an absolute path cut to file:line.
+# The note never changes the exit code or any other output line.
+# Exit: 0 no problem; 1 one or more problems (one line each on stdout); 2 usage
+# error, unreadable file, or no "## Findings" section.
 set -u
 
 if [ $# -ne 1 ]; then
@@ -27,6 +48,31 @@ if [ ! -f "$report" ] || [ ! -r "$report" ]; then
 	echo "review-lint: cannot read $report" >&2
 	exit 2
 fi
+
+# P1_WORDING: the phrases of the severity note, one awk ERE per entry, in
+# lower case, matched as whole words. A match right after no, not, never or
+# without, with at most one of a, an, any, the between ("no wrong output",
+# "not a false pass", "not data loss"), does not count.
+# Taken from P2 notes that blind-test reviewers wrote about P1 defects (eval2
+# R1 reports, 2026-12-08: R-newtext and R-lintnote).
+P1_WORDING=(
+	'silently'
+	'false pass(es)?'
+	'left behind'
+	'leaves [^.;]* behind'
+	'is left in'
+	'leaves [^.;]* in the repo(sitory)?'
+	'stays in the repo(sitory)?'
+	'overwrites'
+	'rewrites'
+	'regenerates'
+	'runs (a |the )?(full )?write'
+	'instead of checking'
+	'and exits 0'
+	'wrong output'
+	'data loss'
+	'corrupts'
+)
 
 NO_FINDINGS_SECTION=3
 # Prints the first line (bullet marker removed) of each P0/P1 finding that
@@ -85,13 +131,189 @@ if [ "$rc" -eq "$NO_FINDINGS_SECTION" ]; then
 fi
 [ "$rc" -eq 0 ] || exit 2
 
-if [ -z "$missing" ]; then
-	echo "$report: no P0/P1 finding lacks a Reachable field"
-	exit 0
+# Verdict and lens shapes: one problem per line.
+shape=$(awk '
+function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
+function cells(line, out,   n, i, parts) {
+	line = trim(line); sub(/^\|/, "", line); sub(/\|$/, "", line)
+	n = split(line, parts, "|")
+	for (i = 1; i <= n; i++) out[i] = tolower(trim(parts[i]))
+	return n
+}
+function flushf() {
+	if (fopen) { nfind++; if (ftag ~ /(^|[[:space:]])break([[:space:]:]|$)/ && !(fblock ~ /`[^`]+`/ && fblock ~ /Output:/ && fblock ~ /Required:/)) brk = brk "\n" ffirst }
+	fopen = 0
+}
+/^[[:space:]]*(```|~~~)/ { if (!infence && $0 !~ /^[[:space:]]/) flushf(); infence = !infence; next }
+infence { next }
+/^## / || /^# / {
+	flushf()
+	sec = $0; sub(/^#+[[:space:]]*/, "", sec); sec = trim(sec)
+	heads[sec] = 1; rows = 0
+	next
+}
+# Only the Lens item picks a lens shape: a review of the lens docs lists them as reviewed files too.
+sec == "Scope" && $0 ~ /[Ll]ens(es)?[[:space:]]*:/ { lenses = lenses " " $0 }
+sec == "Verdict" && verdict == "" && trim($0) != "" { v = $0; gsub(/[*_`]/, "", v); verdict = trim(v) }
+sec == "Findings" {
+	findings = findings "\n" $0
+	if ($0 ~ /^[-*][[:space:]]+(\*\*|__)?\[P[01]\]/) {
+		flushf(); fopen = 1; fblock = $0; ffirst = $0; sub(/^[-*][[:space:]]+/, "", ffirst)
+		ftag = $0; gsub(/[*_]/, "", ftag); sub(/^[-*][[:space:]]+\[P[01]\][[:space:]]*/, "", ftag); split(ftag, tw, /[[:space:]]+/); ftag = tw[1]
+		next
+	}
+	if (fopen && $0 ~ /^[[:space:]]+[^[:space:]]/) { fblock = fblock "\n" $0; next }
+	flushf()
+}
+/^[[:space:]]*\|/ {
+	n = cells($0, c)
+	if (n >= 3) { hasrange = hasact = hastok = 0; for (i = 1; i <= n; i++) { if (c[i] ~ /line/) hasrange = 1; if (c[i] ~ /action/) hasact = 1; if (c[i] ~ /tokens/) hastok = 1 } if (hasrange && hasact && hastok) cutkeep = 1 }
+	if (sec == "Figures" || sec == "Claims") {
+		rows++
+		if (rows == 1) { hdr[sec] = n; for (i = 1; i <= n; i++) hc[sec, i] = c[i]; next }
+		if (rows == 2 && $0 ~ /^[[:space:]|:-]+$/) next
+		if (sec == "Figures") { r = c[6]; gsub(/[*_]/, "", r); if (r == "pass") npass++; else if (r == "fail") { nfail++; faillabels[nfail] = c[2] } else badfig = badfig "\n" trim($0) }
+		else {
+			r = c[4]; gsub(/[*_]/, "", r)
+			if (r != "supported" && r != "partly" && r != "not supported" && r != "not found") badclaim = badclaim "\nclaim row verdict \"" r "\" is not one of supported, partly, not supported, not found: " trim($0)
+			if (c[3] == "" || c[3] == "-") badclaim = badclaim "\nclaim row has an empty source opened cell: " trim($0)
+		}
+	}
+	next
+}
+sec == "Figures" && totals == "" && toupper($0) ~ /PASS[^0-9]*[0-9]+/ && toupper($0) ~ /FAIL[^0-9]*[0-9]+/ { totals = $0 }
+END {
+	flushf()
+	if (verdict == "NEEDS-CHANGES" && nfind == 0) print "verdict NEEDS-CHANGES, but Findings has no P0 or P1 finding (reviewer.md: with only P2 findings the verdict is APPROVE)"
+	if (verdict == "APPROVE" && nfind > 0) print "verdict APPROVE, but Findings has " nfind " P0/P1 finding(s) (reviewer.md: NEEDS-CHANGES requires at least one open P0 or P1)"
+	if (lenses ~ /agent-docs-review\.md/ && !cutkeep) print "Scope names agent-docs-review.md, but no table header has the columns line range, action, tokens (the Cut / Keep table)"
+	if (lenses ~ /break-review\.md/) {
+		if (!("Intent" in heads)) print "Scope names break-review.md, but the report has no ## Intent section"
+		if (!("Dropped (not reproduced)" in heads)) print "Scope names break-review.md, but the report has no ## Dropped (not reproduced) section"
+		n = split(substr(brk, 2), bl, "\n"); for (i = 1; i <= n; i++) if (bl[i] != "") print "break finding \x27" bl[i] "\x27 lacks its `command`, Output: or Required: field (break-review.md step 3)"
+	}
+	if (lenses ~ /data-audit-review\.md/) {
+		want = "page|label|printed|rebuilt (full precision)|source|pass/fail"
+		got = ""; for (i = 1; i <= hdr["Figures"]; i++) got = got (i > 1 ? "|" : "") hc["Figures", i]
+		if (!("Figures" in heads)) print "Scope names data-audit-review.md, but the report has no ## Figures section"
+		else if (got != want) print "## Figures header is \"" got "\", not \"" want "\" (data-audit-review.md Output)"
+		else {
+			n = split(substr(badfig, 2), bl, "\n"); for (i = 1; i <= n; i++) if (bl[i] != "") print "Figures row has no PASS or FAIL: " bl[i]
+			if (totals == "") print "## Figures has no totals line with a PASS count and a FAIL count"
+			else {
+				t = toupper(totals); match(t, /PASS[^0-9]*[0-9]+/); p = substr(t, RSTART, RLENGTH); gsub(/[^0-9]/, "", p)
+				match(t, /FAIL[^0-9]*[0-9]+/); f = substr(t, RSTART, RLENGTH); gsub(/[^0-9]/, "", f)
+				if (p + 0 != npass || f + 0 != nfail) print "Figures totals say PASS " p ", FAIL " f ", but the rows hold PASS " npass + 0 ", FAIL " nfail + 0
+			}
+			lf = tolower(findings); for (i = 1; i <= nfail; i++) if (index(lf, faillabels[i]) == 0) print "FAIL figure \"" faillabels[i] "\" has no finding under ## Findings"
+		}
+	}
+	if (lenses ~ /research-review\.md/) {
+		if (!("Claims" in heads)) print "Scope names research-review.md, but the report has no ## Claims section"
+		else if (hdr["Claims"] != 4 || hc["Claims", 1] !~ /^claim/ || hc["Claims", 2] !~ /location/ || hc["Claims", 3] !~ /^source opened/ || hc["Claims", 4] !~ /^verdict/) print "## Claims header must have the 4 cells claim (short) | report location | source opened | verdict (research-review.md Output)"
+		else { n = split(substr(badclaim, 2), bl, "\n"); for (i = 1; i <= n; i++) if (bl[i] != "") print bl[i] }
+	}
+}
+' "$report") || exit 2
+
+# Severity notes: two lines per flagged P2 note, its first line and then the
+# matched words (neither holds a newline; any other byte can stand in a note).
+notes=$(P1_WORDING=$(printf '%s\n' "${P1_WORDING[@]}") awk '
+BEGIN {
+	nw = split(ENVIRON["P1_WORDING"], words, "\n")
+	# What may stand before and after a path: a space, a backtick, a bracket or a
+	# quote (047 is the single quote, which cannot be written inside this program).
+	open_ch = "[[:space:]`(<\"\047[]"; in_path = "[^][:space:]`()<>\"\047]"
+	path_re = open_ch "/" in_path "*/"
+}
+function plain(l) {
+	# Inline code is no wording; bold and italic marks are ignored.
+	gsub(/`[^`]*`/, " ", l)
+	gsub(/[*_]/, "", l)
+	return l
+}
+function kept(block,   lines, n, i, l, v) {
+	n = split(block, lines, "\n")
+	for (i = 1; i <= n; i++) {
+		l = plain(lines[i])
+		if (match(l, /Severity kept[[:space:]]*:/)) {
+			v = substr(l, RSTART + RLENGTH)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+			sub(/\.$/, "", v)
+			if (v != "" && v !~ /^<[^>]*>$/) return 1
+		}
+	}
+	return 0
+}
+# The first match of re in t (lower case lt) that no negation or article
+# precedes, as written in t; "" if none.
+function said_as(t, lt, re,   off, pre, m) {
+	off = 0
+	while (match(substr(lt, off + 1), "[^a-z0-9](" re ")[^a-z0-9]")) {
+		pre = substr(lt, 1, off + RSTART)
+		m = substr(t, off + RSTART + 1, RLENGTH - 2)
+		off += RSTART
+		if (pre ~ /(^|[^a-z])(no|not|never|without) ((a|an|any|the) )?$/) continue
+		gsub(/[[:space:]]+/, " ", m)
+		return m
+	}
+	return ""
+}
+function flush(   t, lt, i, said, m) {
+	if (open && !kept(block)) {
+		t = block; gsub(/\n[[:space:]]*/, " ", t)
+		t = " " plain(t) " "; lt = tolower(t); said = ""
+		for (i = 1; i <= nw; i++)
+			if ((m = said_as(t, lt, words[i])) != "")
+				said = said (said == "" ? "" : "\", \"") m
+		if (said != "") {
+			# The folders of an absolute path say nothing: keep file:line.
+			if (match(first, path_re)) first = substr(first, 1, RSTART) substr(first, RSTART + RLENGTH)
+			print first
+			print said
+		}
+	}
+	open = 0
+}
+/^[[:space:]]*(```|~~~)/ {
+	if (!infence && $0 !~ /^[[:space:]]/) flush()
+	infence = !infence
+	next
+}
+infence { next }
+/^## Notes[[:space:]]*$/ { flush(); innotes = 1; next }
+/^## / || /^# / { flush(); innotes = 0; next }
+!innotes { next }
+/^[-*][[:space:]]+(\*\*|__)?\[P2\]/ {
+	flush()
+	first = $0
+	sub(/^[-*][[:space:]]+/, "", first)
+	block = $0
+	open = 1
+	next
+}
+open && /^[[:space:]]+[^[:space:]]/ { block = block "\n" $0; next }
+{ flush() }
+END { flush() }
+' "$report") || exit 2
+
+# Character-aware ${f:0:60} for text with multibyte characters (an em dash).
+LC_ALL=en_US.UTF-8
+if [ -n "$notes" ]; then
+	while IFS= read -r f && IFS= read -r said; do
+		printf '%s: note: P2 '\''%s'\'' says "%s". A wrong result on an accepted input is P1 (reviewer.md "Severity and verdict"). Rate it again, or add "Severity kept: <reason>" to the note.\n' "$report" "${f:0:60}" "$said"
+	done <<<"$notes"
 fi
 
-# Character-aware ${f:0:60} for findings with multibyte text (an em dash).
-LC_ALL=en_US.UTF-8
+if [ -z "$missing" ] && [ -z "$shape" ]; then
+	echo "$report: no P0/P1 finding lacks a Reachable field; verdict and report shape match"
+	exit 0
+fi
+if [ -n "$shape" ]; then
+	while IFS= read -r p; do printf '%s: %s\n' "$report" "$p"; done <<<"$shape"
+fi
+[ -n "$missing" ] || exit 1
+
 while IFS= read -r f; do
 	# Text B7 (spec Appendix B7).
 	printf "%s: P0/P1 '%s' has no Reachable field. Add the command, caller path:line or config that produces the input on this host, or move it to Notes as P2 (reach not shown). Method: ~/.pi/agent/skills/blast-radius/SKILL.md\n" "$report" "${f:0:60}"
