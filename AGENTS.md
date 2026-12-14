@@ -47,7 +47,7 @@ Follow Orwell's six rules from "Politics and the English Language".
 - Search code with `rg` and `fd` or the grep and find tools; read files with the read tool, not `cat` or `sed -n`.
 - Browser checks: `agent-browser` (~/.pi/agent/skills/browser-checks/SKILL.md).
 - Reports, logs and proof files go to `~/.pi/artifacts`.
-- A long command: in an interactive session with background runs, the bash tool moves it to the background after 30 s (or at once with `background: true`) and its end comes as a message; do not poll, and use `jobs` to list, show or stop jobs. Elsewhere (pi -p, helpers closed at the end of their turn) bash runs in the foreground, with a default limit of 120 s: set a timeout.
+- A long command: in an interactive session with background runs, the bash tool moves it to the background after 30 s (or at once with `background: true`) and its end comes as a message; do not poll: use `jobs` to list, show or stop jobs, and its `wait` only when the next step needs the result. Elsewhere (pi -p, helpers closed at the end of their turn) bash runs in the foreground, with a default limit of 120 s: set a timeout.
 - Fix each finding of a `ts-gate:` block, or give the reason it stays in the final report.
 
 ## TypeScript projects

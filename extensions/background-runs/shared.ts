@@ -4,6 +4,15 @@
  * not installed (review 1 P1 6).
  */
 
+/**
+ * The engine's surface version, raised whenever the engine's public surface changes (methods, JobView fields, the
+ * sink's arguments). An engine object without the field is version 1 (main 47894e0 to d28d7e4). The engine lives
+ * across /reload, so newer extension code meets older engines: compat.ts is the one place that reads this number
+ * and decides what is available (docs/specs/background-runs.md, "Engines older than the extension").
+ * 2: wait(id, ms, signal, deliver), moveToBackground, foreground, claimByStatus, the sink's claim argument, JobView
+ *    reportedBy, autoMoveAt and timeoutAt (branch jobs-wait, 2026-12-14).
+ */
+export const ENGINE_VERSION = 2;
 /** The process-wide engine on globalThis: one across /reload, so a reloaded extension takes its jobs back. */
 export const ENGINE_KEY = Symbol.for("pi.background-runs.engine.v1");
 
@@ -79,6 +88,8 @@ export function muteEngine(): void {
 export interface HandedOff extends Error {
 	job: HandedOffJob;
 	tail: string;
+	/** timer: the 30 s budget; request: background: true; owner: the owner's move (engine.moveToBackground). Absent from an engine made before this field (a reload keeps the old module). */
+	by?: "timer" | "request" | "owner";
 }
 export function isHandedOff(e: unknown): e is HandedOff {
 	return e instanceof Error && e.message.startsWith("handed-off:") && typeof (e as HandedOff).job === "object";

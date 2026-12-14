@@ -137,6 +137,34 @@
       "purpose": "Background runs shared types"
     },
     {
+      "path": "extensions/background-runs/compat.ts",
+      "purpose": "Background runs: adapts newer extension code to an older engine kept across /reload and names the features that need a restart"
+    },
+    {
+      "path": "extensions/background-runs/deps.ts",
+      "purpose": "Background runs: theme, redaction and width functions for render.ts, without xstate"
+    },
+    {
+      "path": "extensions/background-runs/view.ts",
+      "purpose": "Background runs: job views, the move key ctrl+alt+b"
+    },
+    {
+      "path": "extensions/background-runs/render.ts",
+      "purpose": "Background runs: drawing of the jobs line and the panel"
+    },
+    {
+      "path": "extensions/background-runs/logview.ts",
+      "purpose": "Background runs: bounded reads of a job's log for the panel"
+    },
+    {
+      "path": "extensions/background-runs/panel.ts",
+      "purpose": "Background runs: the jobs panel (alt+j, /jobs)"
+    },
+    {
+      "path": "extensions/background-runs/panel-machine.ts",
+      "purpose": "Background runs: the panel's state machine (XState 5)"
+    },
+    {
       "path": "bin/proto-serve",
       "purpose": "Serves a design prototype folder on 127.0.0.1 and opens it (needs bun; runs its server through pibg; tailscale share and moshi-hook push are optional: --no-share, --no-push)"
     },

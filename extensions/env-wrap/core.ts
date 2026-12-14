@@ -36,7 +36,7 @@ import { stripVTControlCharacters } from "node:util";
 import { inflateSync } from "node:zlib";
 import { findEnvrc } from "../lib/env.ts";
 import { parseSegments } from "../shell-guard.ts";
-import { holdSecretValues, isSecretName, SECRET_ENDINGS } from "./secrets.ts";
+import { DIRENV_STATE_KEYS, holdSecretValues, SECRET_ENDINGS, type SecretNamePolicy, secretNamePolicy } from "./secrets.ts";
 
 export type Env = Record<string, string | undefined>;
 type Vars = Record<string, string | null>;
@@ -60,13 +60,14 @@ export type Entry = {
 // direnv state variables. direnv keeps them out of DIRENV_DIFF.
 // Printed with every "did not load" note: the agent reading it decides here.
 const LOAD_FIX = "Fix devenv.nix only inside your assigned slice; otherwise report it.";
-const STATE_KEYS = ["DIRENV_DIR", "DIRENV_FILE", "DIRENV_DIFF", "DIRENV_WATCHES"];
+const STATE_KEYS = DIRENV_STATE_KEYS;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const q = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
 
 // Secret filter, owner rule 2026-11-17T13:16Z:
-// every agent bash call runs without env names that end in one of SECRET_ENDINGS
-// (secrets.ts), so a test or build log cannot print them. SECRET_KEEP is the only
+// every agent bash call runs without secret env names (SecretNamePolicy in secrets.ts:
+// a SECRET_ENDINGS ending or a name on the login secrets list, one rule per call), so
+// a test or build log cannot print them. SECRET_KEEP is the only
 // exception: the keys that a skill script or a pi started from bash reads.
 // Add a name here only when such a reader needs it.
 export const SECRET_KEEP = ["CONTEXT7_API_KEY", "EXA_API_KEY", "FIRECRAWL_API_KEY", "PI_IMAGEGEN_API_KEY", "TINYFISH_API_KEY", "YETA_API_KEY"] as const;
@@ -76,8 +77,8 @@ export const SECRET_KEEP = ["CONTEXT7_API_KEY", "EXA_API_KEY", "FIRECRAWL_API_KE
  * is missing or unreadable at run time; the shell scrub still runs after each
  * env switch, because an .envrc can export a secret name.
  */
-const dropSecrets = (env: Env): Env =>
-	Object.fromEntries(Object.entries(env).filter(([k]) => !isSecretName(k) || (SECRET_KEEP as readonly string[]).includes(k)));
+const dropSecrets = (env: Env, policy: SecretNamePolicy): Env =>
+	Object.fromEntries(Object.entries(env).filter(([k]) => !policy.isSecret(k) || (SECRET_KEEP as readonly string[]).includes(k)));
 
 // cd/pushd/popd switch to the env of the nearest .envrc, as direnv's prompt
 // hook does in an interactive shell. __envwrap_load (redefined per call)
@@ -88,7 +89,8 @@ const dropSecrets = (env: Env): Env =>
 // env runs direnv from /, which evaluates no .envrc.
 // __envwrap_bin (redefined per call when EnvWrap has a bin dir) runs after
 // every switch, because the loaded env or the unload can drop that dir.
-// __envwrap_secrets runs last, because an .envrc can export a secret name.
+// __envwrap_secrets (secretsHook, defined per call with the current login
+// secrets list) runs last, because an .envrc can export a secret name.
 // Limit: it also drops such a name that the command itself exported before a cd.
 const HOOK = [
 	'__envwrap_load() { return 1; }',
@@ -102,12 +104,6 @@ const HOOK = [
 	'  if __envwrap_islit "$k"; then __envwrap_lit=1; else __envwrap_lit=0; fi',
 	'}',
 	'__envwrap_bin() { :; }',
-	'__envwrap_secrets() {',
-	'  local n',
-	'  for n in $(compgen -e); do',
-	'    case "$n" in ' + SECRET_KEEP.join("|") + ') ;; ' + SECRET_ENDINGS.map((e) => "*" + e).join("|") + ') unset "$n" 2>/dev/null;; esac',
-	'  done',
-	'}',
 	'__envwrap_switch() { __envwrap_env; __envwrap_bin; __envwrap_secrets; }',
 	'__envwrap_env() {',
 	'  local d="$PWD" rc=',
@@ -126,6 +122,19 @@ const HOOK = [
 	'pushd() { __envwrap_mark pushd "$@"; builtin pushd "$@" && __envwrap_switch; }',
 	'popd() { __envwrap_lit=0; builtin popd "$@" && __envwrap_switch; }',
 ].join("\n");
+
+/** Shell function that unsets every secret name (same rule as dropSecrets); listed names are plain identifiers, safe as case patterns. */
+function secretsHook(listed: ReadonlySet<string>): string {
+	const patterns = [...SECRET_ENDINGS.map((e) => "*" + e), ...[...listed].filter((n) => NAME.test(n))];
+	return [
+		"__envwrap_secrets() {",
+		"  local n",
+		"  for n in $(compgen -e); do",
+		'    case "$n" in ' + SECRET_KEEP.join("|") + ") ;; " + patterns.join("|") + ') unset "$n" 2>/dev/null;; esac',
+		"  done",
+		"}",
+	].join("\n");
+}
 
 /** Decode direnv's gzenv format (base64url of zlib-compressed JSON). */
 function gzenv(value: string): unknown {
@@ -342,15 +351,11 @@ export class EnvWrap {
 	}
 
 	private readDisk(envrc: string): Entry | undefined {
-		let e: Entry;
 		try {
-			e = JSON.parse(readFileSync(this.cacheFile(envrc), "utf8")) as Entry;
+			return JSON.parse(readFileSync(this.cacheFile(envrc), "utf8")) as Entry;
 		} catch {
 			return undefined;
 		}
-		// Every loaded env: its secret values get scrubbed from tool results (secrets.ts).
-		if (e?.next) holdSecretValues(e.next);
-		return e;
 	}
 
 	private writeDisk(e: Entry) {
@@ -399,7 +404,7 @@ export class EnvWrap {
 		// approval can change without any watched file changing.
 		if (error?.includes("is blocked")) sig = "";
 		// A failed load records only the state keys, so it is not retried until a watch changes.
-		holdSecretValues(out);
+		holdSecretValues(out, envrc);
 		const next: Vars = failed ? {} : out;
 		const prev: Vars = {};
 		for (const k of Object.keys(out)) prev[k] = base[k] ?? null;
@@ -447,9 +452,15 @@ export class EnvWrap {
 
 	private async entry(envrc: string, base: Env, opts: PrepareOptions): Promise<{ entry: Entry; refreshed: boolean; note?: string }> {
 		const mem = this.memory.get(envrc);
-		if (this.fresh(mem, base)) return { entry: mem, refreshed: false };
+		// Every selected env, warm or cold, is held in this (the pi) process; each scrub picks its secret
+		// values under the list of that moment (secrets.ts). The computed-cd helper reads cache files only.
+		if (this.fresh(mem, base)) {
+			holdSecretValues(mem.next, envrc);
+			return { entry: mem, refreshed: false };
+		}
 		const disk = this.readDisk(envrc);
 		if (this.fresh(disk, base)) {
+			holdSecretValues(disk.next, envrc);
 			this.memory.set(envrc, disk);
 			return { entry: disk, refreshed: false };
 		}
@@ -470,6 +481,8 @@ export class EnvWrap {
 	}
 
 	async prepare(cwd: string, command: string, base: Env, opts: PrepareOptions = {}): Promise<Prepared> {
+		// One secret-name rule for this call: the spawn env filter and the shell unset list agree.
+		const policy = secretNamePolicy();
 		const clean = cleanBase(base);
 		const rcs = new Set<string>();
 		for (const dir of [cwd, ...cdTargets(command, cwd, this.home)]) {
@@ -509,7 +522,7 @@ export class EnvWrap {
 						branches.push(q(e.envrc) + ")\n" + exportLines(e).join("\n") + "\n;;");
 					}
 				}
-				const parts = [HOOK, cachedHook(this.stateDir)];
+				const parts = [HOOK, secretsHook(policy.listed), cachedHook(this.stateDir)];
 				// From cmd, not prepare's command: a shellCommandPrefix can add a literal cd.
 				const keys = literalKeys(cmd, this.home);
 				if (keys.length) parts.push('__envwrap_islit() { case "$1" in ' + keys.map(q).join("|") + ") return 0;; esac; return 1; }");
@@ -522,7 +535,7 @@ export class EnvWrap {
 				// The script holds env values and captured error text: it goes to the file only, never into the command
 				// argument (ps shows that to every process). The spawn env is filtered, so a missing file cannot leak a
 				// secret name either.
-				const safe = dropSecrets(real);
+				const safe = dropSecrets(real, policy);
 				try {
 					const dir = join(this.stateDir, "run");
 					mkdirSync(dir, { recursive: true, mode: 0o700 });

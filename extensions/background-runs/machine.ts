@@ -13,7 +13,13 @@ export type JobEvent =
 	| { type: "STOP"; by: StopBy; at: number }
 	| { type: "KILL_DUE"; at: number }
 	| { type: "EXIT"; code: number | null; signal: string | null; at: number; lingering?: boolean }
-	| { type: "REPORTED"; at: number };
+	| { type: "REPORTED"; at: number; by?: ReportBy };
+
+/**
+ * Who gave the model an ended job's result: its end message, a jobs wait that returned it, or a jobs status call
+ * after the end (the status shows the exit and the last lines, as pi-async-bash counts it). Exactly one per job.
+ */
+export type ReportBy = "message" | "wait" | "status";
 
 export type Effect =
 	| { type: "signal"; signal: "SIGTERM" | "SIGKILL" }
@@ -37,6 +43,8 @@ export interface JobContext {
 	endedAt: number | null;
 	/** At EXIT (the shell, the group's leader, ended), members of its process group still ran. */
 	lingering: boolean;
+	/** Who reported the end (ended.reported); null before. */
+	reportedBy: ReportBy | null;
 }
 export type JobInput = Pick<JobContext, "id" | "command" | "cwd" | "logPath" | "pid" | "startedAt">;
 
@@ -56,7 +64,7 @@ export const jobMachine = setup({
 	},
 }).createMachine({
 	id: "background-job",
-	context: ({ input }) => ({ ...input, handedOffAt: null, lastOutputAt: input.startedAt, quietWarnings: 0, stoppedBy: null, exitCode: null, exitSignal: null, endedAt: null, lingering: false }),
+	context: ({ input }) => ({ ...input, handedOffAt: null, lastOutputAt: input.startedAt, quietWarnings: 0, stoppedBy: null, exitCode: null, exitSignal: null, endedAt: null, lingering: false, reportedBy: null }),
 	initial: "foreground",
 	states: {
 		// The tool call waits. Its abort or timeout stops the job, as a plain bash call (recon Q1).
@@ -104,7 +112,8 @@ export const jobMachine = setup({
 		ended: {
 			initial: "pending",
 			states: {
-				pending: { entry: "tellEnded", on: { REPORTED: "reported" } },
+				// The first REPORTED wins (an end message taken by pi, a wait, a status); a later one finds no transition.
+				pending: { entry: "tellEnded", on: { REPORTED: { target: "reported", actions: assign(({ event }) => (event.type === "REPORTED" ? { reportedBy: event.by ?? "message" } : {})) } } },
 				reported: { type: "final" },
 			},
 		},

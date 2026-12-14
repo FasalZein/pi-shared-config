@@ -376,6 +376,28 @@ for path in [root / "AGENTS.md", root / "APPEND_SYSTEM.md", *(p for d in shipped
         new = re.sub(r"\n[ \t]*- [^\n]*[Dd]eadbolt[^\n]*(?=\n)", "", new)
     # A host-specific aside in ts-gate.ts.
     new = re.sub(r" \(before the owner.s darwin-rebuild switch\)", "", new)
+    # env-wrap/secrets.ts: the login secrets list. The live doc comments and the default path are host-specific.
+    # The shipped copy has no default list (a missing list leaves the SECRET_ENDINGS rule; PI_SECRET_NAMES_FILE
+    # names one) and general comments. A host-specific word left after the rules stops the sync.
+    if path.relative_to(root).as_posix() == "extensions/env-wrap/secrets.ts":
+        new = re.sub(
+            r"/\*\*\n \* The login secrets list:.*?\*/\n(?=export const secretNamesFile)",
+            "/**\n * The login secrets list: an env file whose lines are NAME=<reference> (references,\n"
+            " * never values), so reading it loads no secret value. PI_SECRET_NAMES_FILE names it;\n"
+            " * without one, only the SECRET_ENDINGS rule applies.\n */\n",
+            new, count=1, flags=re.S)
+        new = re.sub(r'(export const secretNamesFile = \(\): string => process\.env\[SECRET_NAMES_FILE_VAR\]) \|\| join\(homedir\(\), "Dev/[^"]+"\);',
+                     r'\1 || "";', new)
+        # The header's words on where the list comes from are replaced by a general clause.
+        new = re.sub(r"\(secretNamesFile:.*?\)\.(?=\n \* SecretNamePolicy)",
+                     "(secretNamesFile: every name on it, whatever its ending).", new, count=1, flags=re.S)
+        for word in ("homedir(", "owner request", "login agent", "Dev/"):
+            if word in new:
+                raise SystemExit(f"sync: extensions/env-wrap/secrets.ts still holds a host-specific text ({word!r}) after the rules; update the rule")
+        if not re.search(r"\bhomedir\(", new):
+            new = new.replace('import { homedir } from "node:os";\n', "")
+        if not re.search(r"(?<![.\w])join\(", new):
+            new = new.replace('import { join } from "node:path";\n', "")
     # A code comment line that names a checkout on the owner's machine (~/Dev/...) is removed.
     if path.suffix in (".ts", ".mjs", ".js"):
         new = re.sub(r"\n[ \t]*(?:\*|//)[^\n]*~/Dev/[^\n]*(?=\n)", "", new)
