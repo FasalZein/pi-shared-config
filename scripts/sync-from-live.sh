@@ -380,7 +380,8 @@ for path in [root / "AGENTS.md", root / "APPEND_SYSTEM.md", *(p for d in shipped
     # The shipped copy has no default list (a missing list leaves the SECRET_ENDINGS rule; PI_SECRET_NAMES_FILE
     # names one) and general comments. A host-specific word left after the rules stops the sync.
     if path.relative_to(root).as_posix() == "extensions/env-wrap/secrets.ts":
-        new = re.sub(
+        # Each of the two comment rules must match once: a rule that matches nothing would ship the live words.
+        new, list_doc = re.subn(
             r"/\*\*\n \* The login secrets list:.*?\*/\n(?=export const secretNamesFile)",
             "/**\n * The login secrets list: an env file whose lines are NAME=<reference> (references,\n"
             " * never values), so reading it loads no secret value. PI_SECRET_NAMES_FILE names it;\n"
@@ -389,8 +390,11 @@ for path in [root / "AGENTS.md", root / "APPEND_SYSTEM.md", *(p for d in shipped
         new = re.sub(r'(export const secretNamesFile = \(\): string => process\.env\[SECRET_NAMES_FILE_VAR\]) \|\| join\(homedir\(\), "Dev/[^"]+"\);',
                      r'\1 || "";', new)
         # The header's words on where the list comes from are replaced by a general clause.
-        new = re.sub(r"\(secretNamesFile:.*?\)\.(?=\n \* SecretNamePolicy)",
-                     "(secretNamesFile: every name on it, whatever its ending).", new, count=1, flags=re.S)
+        new, header = re.subn(r"\(secretNamesFile:.*?\)\.(?=\n \* SecretNamePolicy)",
+                              "(secretNamesFile: every name on it, whatever its ending).", new, count=1, flags=re.S)
+        if list_doc != 1 or header != 1:
+            raise SystemExit("sync: a comment rule for extensions/env-wrap/secrets.ts matched nothing "
+                             f"(list comment {list_doc}, header clause {header}); the live text changed: update the rule")
         for word in ("homedir(", "owner request", "login agent", "Dev/"):
             if word in new:
                 raise SystemExit(f"sync: extensions/env-wrap/secrets.ts still holds a host-specific text ({word!r}) after the rules; update the rule")
