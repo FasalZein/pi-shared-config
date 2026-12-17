@@ -27,8 +27,6 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-import privacy_scan
-
 ROOT = Path(__file__).resolve().parent.parent
 ADAPTATIONS = ROOT / "skill-adaptations"
 
@@ -223,8 +221,23 @@ def pull(store: Path) -> int:
     file is taken only when it carries the adaptation marker and passes the privacy scan. Any refusal stops
     before a file is written.
     """
+    # Only pull needs the privacy rules (and the host-only private-names file); apply and check stay light.
+    import privacy_scan
+
     manifest = load_manifest()
     ref = published_ref()
+    # The README points deliberate reverts at skill-adaptations/adapted/; an uncommitted edit there would be
+    # overwritten by a pulled live edit, so pull refuses before it reads the store.
+    if git("rev-parse", "--git-dir") is not None:
+        dirty = git("status", "--porcelain", "--", "skill-adaptations")
+        if dirty is None or dirty:
+            print(
+                "ERROR: skill-adaptations/ has uncommitted changes; commit or discard them before the sync.\n"
+                + (dirty or "(git status failed)"),
+                file=sys.stderr,
+            )
+            print("No adaptation file was changed.", file=sys.stderr)
+            return 1
     errors: list[str] = []
     updates: list[tuple[str, str, bytes, bytes]] = []
     lock_path = store.parent / ".skill-lock.json"

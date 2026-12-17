@@ -6,6 +6,9 @@ problems(text, relative) lists each host-only name, owner report path, record-id
 shipped folder; scripts/skill-adaptations.py pull runs it over a live edit before it copies it in.
 """
 
+# Python 3.9 (macOS /usr/bin/python3) evaluates annotations at import without this.
+from __future__ import annotations
+
 import re
 
 import private_names

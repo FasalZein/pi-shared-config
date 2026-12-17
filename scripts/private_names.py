@@ -6,6 +6,9 @@ scripts/private-config.example.json are used, so the check and its tests run any
 Usage: private_names.py <file or folder>...   (exit 1 and one line per hit when a name is found)
 """
 
+# Python 3.9 (macOS /usr/bin/python3) evaluates annotations at import without this.
+from __future__ import annotations
+
 import re
 import sys
 from collections.abc import Iterable

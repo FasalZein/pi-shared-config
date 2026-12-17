@@ -327,6 +327,51 @@ def test_older_adapted_copy_and_deliberate_revert_are_kept_not_pulled(root: Path
     assert tree(copy) == before
 
 
+def test_adapted_version_two_commits_back_is_kept_not_pulled(root: Path) -> None:
+    copy = pull_root(root)
+    store = live_store(root)
+    published = (ADAPTED / "research/SKILL.md").read_bytes()
+    older = edit(published, "Edit one.")
+    newer = edit(older, "Edit two.")
+    newest = edit(newer, "Edit three.")
+    for content in (older, newer, newest):
+        (store / "research/SKILL.md").write_bytes(content)
+        assert run_pull(copy, store).returncode == 0
+        commit(copy, "sync")
+    # The stale copy is neither the adapted, the upstream nor the prior copy: only git history knows it.
+    assert older not in {(copy / "skill-adaptations" / part / "research/SKILL.md").read_bytes() for part in ("adapted", "upstream", "prior-adapted")}
+    (store / "research/SKILL.md").write_bytes(older)
+    before = tree(copy)
+    result = run_pull(copy, store)
+    assert result.returncode == 0 and "kept research/SKILL.md: the live copy is an earlier adapted version" in result.stdout, result.stdout + result.stderr
+    assert tree(copy) == before
+
+
+def test_uncommitted_adaptation_edit_stops_pull(root: Path) -> None:
+    copy = pull_root(root)
+    store = live_store(root)
+    (store / "research/SKILL.md").write_bytes(edit((ADAPTED / "research/SKILL.md").read_bytes(), "Live edit."))
+    adapted = copy / "skill-adaptations/adapted/research/SKILL.md"
+    adapted.write_bytes(edit(adapted.read_bytes(), "Uncommitted repository edit."))
+    refused(copy, store, "skill-adaptations/ has uncommitted changes")
+    subprocess.run([*GIT, "-C", str(copy), "checkout", "-q", "--", "skill-adaptations"], check=True)
+    (copy / "skill-adaptations/prior-adapted/research/new.md").write_text("untracked\n")
+    refused(copy, store, "skill-adaptations/ has uncommitted changes")
+
+
+def test_apply_and_check_run_without_the_private_names_module(root: Path) -> None:
+    # setup runs apply on a fresh machine; only pull may load the privacy rules (and private_config).
+    store = fresh_store(root)
+    probe = (
+        "import runpy, sys; sys.argv = [sys.argv[1], 'apply', '--store', sys.argv[2]];"
+        "\ntry:\n    runpy.run_path(sys.argv[0], run_name='__main__')\nexcept SystemExit as e:\n    code = e.code"
+        "\nassert not {'privacy_scan', 'private_names', 'private_config'} & set(sys.modules), sorted(sys.modules)"
+        "\nsys.exit(code)"
+    )
+    result = subprocess.run(["python3", "-c", probe, str(TOOL), str(store)], text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_case_d_absent_skill_stops_before_writes(root: Path) -> None:
     copy = pull_root(root)
     store = live_store(root)
@@ -383,6 +428,9 @@ TESTS = [
     test_case_b_privacy_scan_refuses_host_only_text,
     test_case_c_two_pulls_before_a_push_keep_the_published_prior,
     test_older_adapted_copy_and_deliberate_revert_are_kept_not_pulled,
+    test_adapted_version_two_commits_back_is_kept_not_pulled,
+    test_uncommitted_adaptation_edit_stops_pull,
+    test_apply_and_check_run_without_the_private_names_module,
     test_case_d_absent_skill_stops_before_writes,
     test_case_e_missing_skill_file_stops_before_writes,
     test_other_files_in_the_skill_folder_must_stay_upstream,

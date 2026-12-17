@@ -14,6 +14,9 @@ whose names are made up, so anyone can run them.
 Usage: private_config.py --require   (exit 1 when the host-only file is missing)
 """
 
+# Python 3.9 (macOS /usr/bin/python3) evaluates annotations at import without this.
+from __future__ import annotations
+
 import json
 import os
 import re

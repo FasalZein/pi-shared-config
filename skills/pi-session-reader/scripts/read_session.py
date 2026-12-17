@@ -17,6 +17,8 @@ Modes:
     subagents     Subagent calls: task, agent, model, cost, status, session paths
 """
 
+from __future__ import annotations
+
 import json
 import sys
 import argparse

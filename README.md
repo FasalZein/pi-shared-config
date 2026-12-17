@@ -122,7 +122,8 @@ python3 scripts/skill-adaptations.py apply
 
 Every adapted `SKILL.md` carries the line `Local adaptation from pi-shared-config`. The owner edits `research` in the live store, so it is marked `"syncFromLive": true` in the manifest, and the sync runs `python3 scripts/skill-adaptations.py pull` before it changes any file. `pull`:
 
-- stops when the live skill lock names another upstream folder for any adaptation, or lacks one;
+- stops when `skill-adaptations/` has uncommitted changes (a revert made there is committed first, so the sync cannot overwrite it);
+- stops when the live skill lock names another upstream folder for any adaptation, or lacks one. So a skill update (for example `npx skills update`) of any of the four adapted skills, not only `research`, stops the sync until `skill-adaptations/` and the manifest are ported to the new upstream;
 - for `research`, stops when the live folder is missing, or when a file other than `SKILL.md` was added, removed or changed against the pinned upstream folder (`skill-adaptations/upstream/research/` holds all of it; `.DS_Store` is ignored);
 - takes a changed live `SKILL.md` only when it carries the marker line and passes the privacy scan of `scripts/privacy_scan.py`, the same rules `scripts/check-config.py` applies to every shipped folder, including `skill-adaptations/`;
 - stops when the live copy equals the upstream text, or lacks the marker: most likely a skill update overwrote the edit, and `apply` restores it;
@@ -200,6 +201,6 @@ Run:
 npm run verify
 ```
 
-Verification runs the secret scan, checks package and model policy, checks agent routes, skills, and the `~/.pi/agent` paths that agents name, runs the skill adaptation tests, `scripts/skill-gate-test.ts`, and the worktree and env-wrap tests, and runs setup in an isolated home directory. The smoke test disables package, skill, and dependency network work.
+Verification runs the secret scan, checks that every Python file compiles and every importable module imports under macOS's `/usr/bin/python3` (3.9; `scripts/python-compat-check.py`, `PYTHON_COMPAT` names another interpreter), checks package and model policy, checks agent routes, skills, and the `~/.pi/agent` paths that agents name, runs the skill adaptation tests, `scripts/skill-gate-test.ts`, and the worktree and env-wrap tests, and runs setup in an isolated home directory. The smoke test disables package, skill, and dependency network work.
 
 The last step, `scripts/check-sources.py`, needs network. It checks that every source in the skill lock and every package in `settings.json` can be read without credentials, as on a colleague's machine: an anonymous `git ls-remote` for GitHub sources (including a pinned ref), and an HTTP request for other skill sources and npm packages.
