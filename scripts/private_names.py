@@ -43,10 +43,16 @@ def text_files(roots: Iterable[Path]) -> Iterable[Path]:
 def hits(path: Path) -> list[str]:
     """The index of each private word in a file ("private name #<n>"); [] for a binary file."""
     try:
-        text = path.read_text().lower()
+        text = path.read_text()
     except UnicodeDecodeError:
         return []
-    return [f"#{index}" for index, pattern in patterns() if pattern.search(text)]
+    return text_hits(text)
+
+
+def text_hits(text: str) -> list[str]:
+    """The index of each private word in a text ("private name #<n>")."""
+    lowered = text.lower()
+    return [f"#{index}" for index, pattern in patterns() if pattern.search(lowered)]
 
 
 if __name__ == "__main__":

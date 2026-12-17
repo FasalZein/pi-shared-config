@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "purpose": "Canonical specifications are repository files; delivery tickets are GitHub issues. These files adapt shared upstream skills in ~/.agents/skills to that policy. research carries the owner's live edit of the upstream skill (a numbered brief and the web check step).",
+  "purpose": "Canonical specifications are repository files; delivery tickets are GitHub issues. These files adapt shared upstream skills in ~/.agents/skills to that policy. research carries the owner's edit of the upstream skill (a numbered brief and the web check step); the sync pulls its later live edits (syncFromLive).",
   "skills": {
     "to-spec": {
       "source": "mattpocock/skills",
@@ -38,8 +38,11 @@
       "source": "mattpocock/skills",
       "skillPath": "skills/engineering/research/SKILL.md",
       "upstreamSkillFolderHash": "2f8f36af48796faed5c687c75bb650071631a984",
-      "adaptedSource": "live",
+      "syncFromLive": true,
       "files": [
+        "SKILL.md"
+      ],
+      "priorAdapted": [
         "SKILL.md"
       ]
     }

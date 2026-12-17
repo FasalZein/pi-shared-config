@@ -9,22 +9,25 @@ in the manifest (``skill-adaptations/prior-adapted/``) so an older adaptation
 can be upgraded. Any other content is upstream drift: the command then fails
 before it writes anything.
 
-A skill whose manifest record says ``"adaptedSource": "live"`` has the owner's live
-copy as its adapted text, byte for byte. ``pull`` (run by the sync) copies a later
-live edit of such a skill into ``skill-adaptations/adapted/`` and keeps the previous
-adapted copy as the prior adapted copy, so ``apply`` still upgrades a machine that
-has it.
+For a skill whose manifest record says ``"syncFromLive": true``, the owner edits the live
+copy. ``pull`` (run by the sync) copies a later live edit that carries the adaptation marker
+into ``skill-adaptations/adapted/``, and records the published adapted version as the prior
+adapted copy, so ``apply`` still upgrades a machine installed from GitHub.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+import privacy_scan
 
 ROOT = Path(__file__).resolve().parent.parent
 ADAPTATIONS = ROOT / "skill-adaptations"
@@ -141,60 +144,184 @@ def check(store: Path, entries: list[Entry]) -> int:
     return result
 
 
-# Text a shipped adapted copy must not hold. A live-sourced copy ships byte for byte, so it is not rewritten.
-OWNER_PATHS = ("~/Dev/", "~/.pi/artifacts/")
+MARKER = "Local adaptation from pi-shared-config"
+# Files the operating system drops into folders; they are not part of a skill.
+IGNORED_NAMES = {".DS_Store"}
+
+
+def git_object_id(kind: str, content: bytes) -> str:
+    return hashlib.sha1(f"{kind} {len(content)}\0".encode() + content).hexdigest()
+
+
+def tree_id(entries: dict[str, tuple[str, bytes]]) -> str:
+    """The git tree id of {relative path: (mode, content)}, computed without writing git objects."""
+    files: dict[str, tuple[str, bytes]] = {}
+    folders: dict[str, dict[str, tuple[str, bytes]]] = {}
+    for relative, value in entries.items():
+        head, _, rest = relative.partition("/")
+        if rest:
+            folders.setdefault(head, {})[rest] = value
+        else:
+            files[head] = value
+    rows = [(name, mode, bytes.fromhex(git_object_id("blob", content))) for name, (mode, content) in files.items()]
+    rows += [(name, "40000", bytes.fromhex(tree_id(sub))) for name, sub in folders.items()]
+    # Git orders a folder as if its name ended in "/".
+    rows.sort(key=lambda row: row[0] + ("/" if row[1] == "40000" else ""))
+    return git_object_id("tree", b"".join(f"{mode} {name}".encode() + b"\0" + digest for name, mode, digest in rows))
+
+
+def folder_entries(folder: Path) -> dict[str, tuple[str, bytes]]:
+    entries: dict[str, tuple[str, bytes]] = {}
+    for path in sorted(folder.rglob("*")):
+        if path.name in IGNORED_NAMES or (path.is_dir() and not path.is_symlink()):
+            continue
+        relative = path.relative_to(folder).as_posix()
+        if path.is_symlink():
+            entries[relative] = ("120000", os.readlink(path).encode())
+        else:
+            entries[relative] = ("100755" if os.access(path, os.X_OK) else "100644", path.read_bytes())
+    return entries
+
+
+def git(*arguments: str) -> str | None:
+    result = subprocess.run(["git", "-C", str(ROOT), *arguments], text=True, capture_output=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def git_bytes(spec: str) -> bytes | None:
+    result = subprocess.run(["git", "-C", str(ROOT), "show", spec], capture_output=True, check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def published_ref() -> str | None:
+    """The commit that machines installed from GitHub have: SKILL_ADAPTATIONS_PUBLISHED_REF, else the
+    remote main, else HEAD in a repository without a remote. None outside a git repository."""
+    if git("rev-parse", "--git-dir") is None:
+        return None
+    candidates = [os.environ.get("SKILL_ADAPTATIONS_PUBLISHED_REF", ""), "origin/HEAD", "origin/main"]
+    for candidate in filter(None, candidates):
+        commit = git("rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}")
+        if commit:
+            return commit
+    return None if git("remote") else git("rev-parse", "--verify", "--quiet", "HEAD")
+
+
+def earlier_versions(relative: str, ref: str | None) -> list[bytes]:
+    """Every committed version of a repository file, on HEAD and on the published commit."""
+    if git("rev-parse", "--git-dir") is None:
+        return []
+    commits = git("rev-list", "HEAD", *([ref] if ref else []), "--", relative) or ""
+    versions = (git_bytes(f"{commit}:{relative}") for commit in commits.split())
+    return [version for version in versions if version is not None]
 
 
 def pull(store: Path) -> int:
-    """Copy live edits of the live-sourced adaptations into skill-adaptations/adapted/."""
+    """Copy the owner's live edit of each syncFromLive adaptation into skill-adaptations/adapted/.
+
+    Every adaptation's live lock entry must still name its supported upstream. For a syncFromLive skill the
+    live folder must equal the pinned upstream folder except for the adapted files, and a changed adapted
+    file is taken only when it carries the adaptation marker and passes the privacy scan. Any refusal stops
+    before a file is written.
+    """
     manifest = load_manifest()
+    ref = published_ref()
     errors: list[str] = []
-    updates: list[tuple[str, str, bytes]] = []
+    updates: list[tuple[str, str, bytes, bytes]] = []
+    lock_path = store.parent / ".skill-lock.json"
+    lock = json.loads(lock_path.read_text())["skills"] if lock_path.is_file() else None
+    if lock is None:
+        errors.append(f"{lock_path} is missing; the live skill lock decides which upstream is installed")
     for skill, record in manifest["skills"].items():
-        if record.get("adaptedSource") != "live":
+        if lock is not None:
+            locked = lock.get(skill)
+            if locked is None:
+                errors.append(f"{skill} is an adaptation but has no entry in {lock_path} (not installed?)")
+                continue
+            wanted = (record["source"], record["skillPath"], record["upstreamSkillFolderHash"])
+            if (locked.get("source"), locked.get("skillPath"), locked.get("skillFolderHash")) != wanted:
+                errors.append(
+                    f"{skill}: the live lock names another upstream (folder {locked.get('skillFolderHash')}, "
+                    f"supported {record['upstreamSkillFolderHash']}); a skill update replaced it. Port the "
+                    "adaptation to the new upstream in skill-adaptations/ first"
+                )
+                continue
+        if not record.get("syncFromLive"):
             continue
-        if not (store / skill).is_dir():
-            print(f"kept {skill}: not installed in {store}; the repository copy stays")
+        folder = store / skill
+        if not folder.is_dir():
+            errors.append(f"{folder} is missing although the live lock has {skill}; the sync cannot read the live edit")
+            continue
+        entries = folder_entries(folder)
+        missing = [name for name in record["files"] if entries.get(name, ("", b""))[0] not in ("100644", "100755")]
+        if missing:
+            errors.append(f"{folder}: {', '.join(missing)} missing or not a regular file")
+            continue
+        as_upstream = dict(entries)
+        for name in record["files"]:
+            as_upstream[name] = (entries[name][0], (ADAPTATIONS / "upstream" / skill / name).read_bytes())
+        if tree_id(as_upstream) != record["upstreamSkillFolderHash"]:
+            errors.append(
+                f"{folder}: a file other than {', '.join(record['files'])} was added, removed or changed against "
+                "the pinned upstream folder. Only the listed files are adapted: list the file in the manifest, "
+                "or restore the upstream file"
+            )
             continue
         for name in record["files"]:
-            live = store / skill / name
-            if live.is_symlink() or not live.is_file():
-                errors.append(f"{live} is missing or not a regular file")
-                continue
-            content = live.read_bytes()
+            relative = f"skill-adaptations/adapted/{skill}/{name}"
+            content = entries[name][1]
             adapted = (ADAPTATIONS / "adapted" / skill / name).read_bytes()
+            prior_path = ADAPTATIONS / "prior-adapted" / skill / name
+            prior = prior_path.read_bytes() if name in record.get("priorAdapted", []) else None
             if content == adapted:
                 continue
             if content == (ADAPTATIONS / "upstream" / skill / name).read_bytes():
                 errors.append(
-                    f"{live} equals the upstream copy: a skill update may have overwritten the live edit. "
-                    "Restore it (scripts/skill-adaptations.py apply) or remove the adaptation"
+                    f"{folder / name} equals the upstream copy: a skill update most likely overwrote the edit. "
+                    "Run scripts/skill-adaptations.py apply to restore it"
                 )
                 continue
-            prior = ADAPTATIONS / "prior-adapted" / skill / name
-            if name in record.get("priorAdapted", []) and prior.is_file() and content == prior.read_bytes():
-                errors.append(f"{live} equals the prior adapted copy; the sync does not move an adaptation back")
+            if content == prior or content in earlier_versions(relative, ref):
+                print(
+                    f"kept {skill}/{name}: the live copy is an earlier adapted version (this store is behind; "
+                    "apply upgrades it). A deliberate revert is made in skill-adaptations/adapted/, not by the sync"
+                )
                 continue
             text = content.decode("utf-8", errors="replace")
-            named = [word for word in (str(Path.home()) + "/", *OWNER_PATHS) if word in text]
-            if named:
-                errors.append(f"{live} names an owner path ({', '.join(named)}); the adapted copy ships byte for byte")
+            if name == "SKILL.md" and MARKER not in text:
+                errors.append(
+                    f"{folder / name} lacks the line {MARKER!r}, so it is not the adapted text: most likely a skill "
+                    "update overwrote the edit. Run apply to restore it; if this is your edit, keep the marker line"
+                )
                 continue
-            updates.append((skill, name, content))
+            found = privacy_scan.problems(text, f"{folder / name}")
+            if found:
+                errors.extend(f"{problem} (the adapted copy is published)" for problem in found)
+                continue
+            if ref is None:
+                errors.append(
+                    f"{folder / name} holds a new edit, but the published version is unknown (no git checkout, or no "
+                    "origin/main); set SKILL_ADAPTATIONS_PUBLISHED_REF. The prior adapted copy must be the published one"
+                )
+                continue
+            # The prior copy is what machines installed from GitHub have, so two pulls before a push keep it.
+            published = git_bytes(f"{ref}:{relative}")
+            if published is None:
+                # Not published yet: no machine installed from GitHub has an adapted copy; keep the known prior.
+                published = prior if prior is not None else adapted
+            updates.append((skill, name, content, published))
     if errors:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         print("No adaptation file was changed.", file=sys.stderr)
         return 1
-    for skill, name, content in updates:
-        adapted = ADAPTATIONS / "adapted" / skill / name
-        prior = ADAPTATIONS / "prior-adapted" / skill / name
-        prior.parent.mkdir(parents=True, exist_ok=True)
-        prior.write_bytes(adapted.read_bytes())
-        write_atomically(adapted, content)
+    for skill, name, content, new_prior in updates:
+        prior_path = ADAPTATIONS / "prior-adapted" / skill / name
+        prior_path.parent.mkdir(parents=True, exist_ok=True)
+        prior_path.write_bytes(new_prior)
+        write_atomically(ADAPTATIONS / "adapted" / skill / name, content)
         record = manifest["skills"][skill]
         record["priorAdapted"] = list(dict.fromkeys([*record.get("priorAdapted", []), name]))
-        print(f"pulled {skill}/{name} from {store} (previous adapted copy kept as prior adapted)")
+        print(f"pulled {skill}/{name} from {store} (prior adapted copy: the published version)")
     if updates:
         (ADAPTATIONS / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"Skill adaptations pulled from live: {len(updates)}.")

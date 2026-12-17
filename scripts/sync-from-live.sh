@@ -169,8 +169,8 @@ if unrestorable:
 target.write_text(json.dumps({"version": 1, "links": links}, indent=2) + "\n")
 PY
 
-# A live-sourced skill adaptation (adaptedSource "live" in skill-adaptations/manifest.json) takes the live
-# edit; a live copy that equals the upstream text or names an owner path stops the sync before it changes a file.
+# An adaptation marked syncFromLive in skill-adaptations/manifest.json (research) takes a marked live edit; a live
+# lock with another upstream, an unmarked or upstream copy, or host-only text stops the sync before it changes a file.
 python3 "$SCRIPT_DIR/skill-adaptations.py" pull --store "$SKILL_STORE_DIR/skills"
 
 echo "Syncing Pi configuration from $SOURCE_DIR"
