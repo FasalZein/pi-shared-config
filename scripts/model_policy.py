@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Shared provider and model-id policy for the portable Pi setup."""
 
+# Python 3.9 (macOS /usr/bin/python3) evaluates annotations at import without this.
+from __future__ import annotations
+
 # Only providers that a retained package supplies or authenticates:
 # anthropic (pi-claude-auth), grok-cli (pi-grok-cli), and openai-codex, which pi itself provides
 # (built-in openai-codex-responses API and ChatGPT login).

@@ -600,7 +600,7 @@ for relative in ("to-spec/SKILL.md", "setup-matt-pocock-skills/issue-tracker-git
         lambda root, relative=relative: revert_adaptation(root, relative),
         "contradicts the repository specification policy",
     )
-for relative in ("to-tickets/SKILL.md", "setup-matt-pocock-skills/SKILL.md"):
+for relative in ("to-tickets/SKILL.md", "setup-matt-pocock-skills/SKILL.md", "research/SKILL.md"):
     expect_rejection(
         f"upstream {relative} restored as adapted",
         lambda root, relative=relative: revert_adaptation(root, relative),
@@ -613,6 +613,38 @@ def unlink_adapted_skill(root: Path) -> None:
 
 
 expect_rejection("Pi-only adapted skill copy", unlink_adapted_skill, "skill adaptation to-spec must stay a link to the shared skill store")
+for phrase, message in [
+    ("Notes: ~/Dev/private/notes.md", "names a local checkout path"),
+    ("Keys: op://Private/exa", "names a host-only item: 'op://'"),
+    ("See https://register.example.org/s/firm?id=001b000000ABCDEF", "has a URL with a record id"),
+]:
+    expect_rejection(
+        f"adapted copy holds host-only text ({phrase})",
+        lambda root, phrase=phrase: (root / "skill-adaptations/adapted/research/SKILL.md").write_text(
+            (root / "skill-adaptations/adapted/research/SKILL.md").read_text() + f"\n{phrase}\n"
+        ),
+        f"skill-adaptations/adapted/research/SKILL.md {message}",
+    )
+expect_rejection(
+    "research adapted copy without its marker",
+    lambda root: shutil.copyfile(root / "skill-adaptations/prior-adapted/research/SKILL.md", root / "skill-adaptations/adapted/research/SKILL.md"),
+    "skill adaptation research/SKILL.md must state its local adaptation",
+)
+expect_rejection(
+    "syncFromLive is not a boolean",
+    lambda root: update_json(root / "skill-adaptations/manifest.json", lambda value: value["skills"]["research"].update({"syncFromLive": "live"})),
+    "skill adaptation research syncFromLive must be true or false",
+)
+expect_rejection(
+    "adaptation licence missing",
+    lambda root: (root / "skill-adaptations/licenses/mattpocock-skills.LICENSE").unlink(),
+    "skill adaptation to-spec has no licence file for mattpocock/skills",
+)
+expect_rejection(
+    "incomplete upstream folder of a live-synced adaptation",
+    lambda root: (root / "skill-adaptations/upstream/research/agents/openai.yaml").unlink(),
+    "skill adaptation research upstream folder does not hash to upstreamSkillFolderHash",
+)
 
 
 def mismatch_adaptation_hash(root: Path) -> None:

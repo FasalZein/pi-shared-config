@@ -8,6 +8,9 @@ public registry. Git runs without the user's git configuration, credential helpe
 so a private repository fails here as it would on a colleague's machine. Needs network.
 """
 
+# Python 3.9 (macOS /usr/bin/python3) evaluates annotations at import without this.
+from __future__ import annotations
+
 import json
 import os
 import subprocess

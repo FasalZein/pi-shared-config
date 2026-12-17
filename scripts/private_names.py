@@ -6,6 +6,9 @@ scripts/private-config.example.json are used, so the check and its tests run any
 Usage: private_names.py <file or folder>...   (exit 1 and one line per hit when a name is found)
 """
 
+# Python 3.9 (macOS /usr/bin/python3) evaluates annotations at import without this.
+from __future__ import annotations
+
 import re
 import sys
 from collections.abc import Iterable
@@ -43,10 +46,16 @@ def text_files(roots: Iterable[Path]) -> Iterable[Path]:
 def hits(path: Path) -> list[str]:
     """The index of each private word in a file ("private name #<n>"); [] for a binary file."""
     try:
-        text = path.read_text().lower()
+        text = path.read_text()
     except UnicodeDecodeError:
         return []
-    return [f"#{index}" for index, pattern in patterns() if pattern.search(text)]
+    return text_hits(text)
+
+
+def text_hits(text: str) -> list[str]:
+    """The index of each private word in a text ("private name #<n>")."""
+    lowered = text.lower()
+    return [f"#{index}" for index, pattern in patterns() if pattern.search(lowered)]
 
 
 if __name__ == "__main__":

@@ -130,7 +130,7 @@ for adapted in $(cd "$REPO_DIR/skill-adaptations/adapted" && find . -type f); do
   cmp "$REPO_DIR/skill-adaptations/adapted/$adapted" "$SHARED_SKILLS/$adapted"
 done
 cmp <(printf 'unrelated upstream file\n') "$SHARED_SKILLS/to-spec/agents/openai.yaml"
-for skill in to-spec to-tickets setup-matt-pocock-skills; do
+for skill in $(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["skills"]))' "$REPO_DIR/skill-adaptations/manifest.json"); do
   test -L "$TARGET/skills/$skill"
   test "$(cd "$TARGET/skills/$skill" && pwd -P)" = "$(cd "$SHARED_SKILLS/$skill" && pwd -P)"
 done
@@ -715,6 +715,10 @@ printf '// live pi-tps marker\n' > "$LIVE_AGENT/extensions/pi-tps.ts"
 printf '// live skill-gate marker\n' > "$LIVE_AGENT/extensions/skill-gate.ts"
 printf '{"liveSyncMarker":true}\n' > "$LIVE_AGENT/extensions/eko24ive-pi-ask.json"
 cp "$SYNC_REPO/skills/.skill-lock.json" "$SYNC_HOME/.agents/.skill-lock.json"
+# The live store holds research as setup leaves it (the pinned upstream folder with the adapted SKILL.md); the sync's pull reads it.
+mkdir -p "$SYNC_HOME/.agents/skills"
+cp -R "$SYNC_REPO/skill-adaptations/upstream/research" "$SYNC_HOME/.agents/skills/research"
+cp "$SYNC_REPO/skill-adaptations/adapted/research/SKILL.md" "$SYNC_HOME/.agents/skills/research/SKILL.md"
 for file in keybindings.json fancy-footer.json proxies.json; do
   printf '{"liveSyncMarker":"%s"}\n' "$file" > "$LIVE_AGENT/$file"
 done
@@ -794,6 +798,29 @@ cp "$LIVE_AGENT/agents/worker.md" "$LIVE_WORKER_BEFORE"
 bash "$SYNC_REPO/scripts/sync-from-live.sh" "$LIVE_AGENT" >/dev/null
 cmp "$METADATA_BEFORE" "$SYNC_REPO/skills/managed-metadata.json"
 diff -r "$REPO_DIR/skill-adaptations" "$SYNC_REPO/skill-adaptations"
+# A marked live edit of a syncFromLive adaptation (research) is pulled into skill-adaptations/ by the sync, with the
+# published adapted copy as the prior copy; a live copy that equals the upstream text stops the sync before it changes a file.
+LIVE_RESEARCH="$SYNC_HOME/.agents/skills/research/SKILL.md"
+git -C "$SYNC_REPO" init -q
+git -C "$SYNC_REPO" add -A
+git -C "$SYNC_REPO" -c user.name=smoke -c user.email=smoke@example.invalid -c commit.gpgsign=false commit -q -m published
+{ cat "$SYNC_REPO/skill-adaptations/adapted/research/SKILL.md"; printf '\nLive sync edit.\n'; } > "$LIVE_RESEARCH"
+SKILL_ADAPTATIONS_PUBLISHED_REF=HEAD bash "$SYNC_REPO/scripts/sync-from-live.sh" "$LIVE_AGENT" >/dev/null
+cmp "$LIVE_RESEARCH" "$SYNC_REPO/skill-adaptations/adapted/research/SKILL.md"
+cmp "$REPO_DIR/skill-adaptations/adapted/research/SKILL.md" "$SYNC_REPO/skill-adaptations/prior-adapted/research/SKILL.md"
+python3 "$SYNC_REPO/scripts/check-config.py" >"$TEST_HOME/check.out" || { cat "$TEST_HOME/check.out" >&2; exit 1; }
+rm -rf "$SYNC_REPO/.git"
+cp "$SYNC_REPO/skill-adaptations/upstream/research/SKILL.md" "$LIVE_RESEARCH"
+rsync -a --delete "$SYNC_REPO/" "$SYNC_BEFORE/"
+if bash "$SYNC_REPO/scripts/sync-from-live.sh" "$LIVE_AGENT" >"$TEST_HOME/sync-error" 2>&1; then
+  echo "live sync unexpectedly accepted an upstream copy of a syncFromLive adaptation" >&2
+  exit 1
+fi
+grep -q "research/SKILL.md equals the upstream copy" "$TEST_HOME/sync-error"
+diff -r "$SYNC_BEFORE" "$SYNC_REPO" >/dev/null
+cp "$REPO_DIR/skill-adaptations/adapted/research/SKILL.md" "$LIVE_RESEARCH"
+rm -r "$SYNC_REPO/skill-adaptations"
+cp -R "$REPO_DIR/skill-adaptations" "$SYNC_REPO/skill-adaptations"
 test ! -e "$SYNC_REPO/agents/forge.md"
 cmp "$LIVE_MODELS_BEFORE" "$LIVE_AGENT/models.json"
 cmp "$LIVE_SETTINGS_BEFORE" "$LIVE_AGENT/settings.json"

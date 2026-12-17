@@ -75,7 +75,7 @@ Use the normal Pi login flow for Anthropic and OpenAI Codex. Use the `pi-grok-cl
 
 ## Skills
 
-Setup restores the shared skill lock with `npx skills@1.9.0 experimental_install`, into `~/.agents/skills`. The skills CLI is pinned, because its lock format can change. The shipped `skills/.skill-lock.json` is the global lock format (version 3), and `experimental_install` reads only a project lock (version 2), so setup first converts it with `scripts/skill-lock-to-local.py`. The conversion keeps each skill's source, folder, and pinned commit. Skills without a pinned commit take the newest upstream version. The sync pins the three adapted skills (`to-spec`, `to-tickets`, `setup-matt-pocock-skills`) to the upstream commit whose folder matches the lock, because the adaptation accepts only that upstream copy. Setup then restores all recorded skill links.
+Setup restores the shared skill lock with `npx skills@1.9.0 experimental_install`, into `~/.agents/skills`. The skills CLI is pinned, because its lock format can change. The shipped `skills/.skill-lock.json` is the global lock format (version 3), and `experimental_install` reads only a project lock (version 2), so setup first converts it with `scripts/skill-lock-to-local.py`. The conversion keeps each skill's source, folder, and pinned commit. Skills without a pinned commit take the newest upstream version. The sync pins the four adapted skills (`to-spec`, `to-tickets`, `setup-matt-pocock-skills`, `research`) to the upstream commit whose folder matches the lock, because the adaptation accepts only that upstream copy. Setup then restores all recorded skill links.
 
 Setup runs `pi update --extensions` with `PI_CODING_AGENT_DIR` set to the target folder, so a value inherited from a running Pi session cannot send the package install to another folder.
 
@@ -107,7 +107,7 @@ All ten live agents ship. On a fresh machine each has what it names:
 
 ## Local skill adaptations
 
-Canonical specifications are repository files. Delivery tickets are GitHub issues. Upstream `to-spec`, `to-tickets`, and `setup-matt-pocock-skills` publish specifications as issues, so this repository adapts them.
+Canonical specifications are repository files. Delivery tickets are GitHub issues. Upstream `to-spec`, `to-tickets`, and `setup-matt-pocock-skills` publish specifications as issues, so this repository adapts them. `research` carries the owner's edit of the upstream skill: a numbered brief (focused or multi-angle, numbered deliverables, the primary-source rule, the report path) and the `web check <report>` step.
 
 The shared store `~/.agents/skills` keeps the only active copy. Pi skill links still point to it. `skill-adaptations/` holds, for each changed file, the supported upstream copy and the adapted copy. `skill-adaptations/manifest.json` records the upstream source, path, and folder hash. The skill lock keeps the upstream hash, so it does not describe the adapted content.
 
@@ -119,6 +119,20 @@ python3 scripts/skill-adaptations.py apply
 ```
 
 `apply` replaces a file only when it equals the supported upstream copy or a recorded prior adapted copy. Prior adapted copies live in `skill-adaptations/prior-adapted/` and are listed under `priorAdapted` in the manifest; they let `apply` upgrade an older adaptation. A second run changes nothing. If any file differs from both copies, `apply` changes no file and fails. Then copy the new upstream file to `skill-adaptations/upstream/`, port the change to `skill-adaptations/adapted/`, and run `npm run verify`. A skill that is not installed is skipped and reported; `check` fails until it is adapted.
+
+Every adapted `SKILL.md` carries the line `Local adaptation from pi-shared-config`. The owner edits `research` in the live store, so it is marked `"syncFromLive": true` in the manifest, and the sync runs `python3 scripts/skill-adaptations.py pull` before it changes any file. `pull`:
+
+- stops when `skill-adaptations/` has uncommitted changes (a revert made there is committed first, so the sync cannot overwrite it);
+- stops when the live skill lock names another upstream folder for any adaptation, or lacks one. So a skill update (for example `npx skills update`) of any of the four adapted skills, not only `research`, stops the sync until `skill-adaptations/` and the manifest are ported to the new upstream;
+- for `research`, stops when the live folder is missing, or when a file other than `SKILL.md` was added, removed or changed against the pinned upstream folder (`skill-adaptations/upstream/research/` holds all of it; `.DS_Store` is ignored);
+- takes a changed live `SKILL.md` only when it carries the marker line and passes the privacy scan of `scripts/privacy_scan.py`, the same rules `scripts/check-config.py` applies to every shipped folder, including `skill-adaptations/`;
+- stops when the live copy equals the upstream text, or lacks the marker: most likely a skill update overwrote the edit, and `apply` restores it;
+- leaves an earlier adapted version (from git history or the prior copy) in place and reports that the store is behind. A deliberate revert is an edit in `skill-adaptations/adapted/`, not a sync;
+- records as the prior adapted copy the version on the published commit (`origin/main`, or `SKILL_ADAPTATIONS_PUBLISHED_REF`), so several syncs before a push still upgrade a machine installed from GitHub. Without a git checkout or a published commit it refuses a new edit.
+
+The owner's unmarked 1,695-byte copy is the recorded prior copy, so `apply` upgrades it to the marked text.
+
+The adapted, upstream and prior copies are Matt Pocock's MIT-licensed text (or derived from it); its licence ships in `skill-adaptations/licenses/mattpocock-skills.LICENSE`, and `check-config.py` requires a licence file for each adaptation source.
 
 Skill updates outside setup, for example `npx skills update`, can overwrite the adapted files. Setup and these commands cannot intercept every installer. Run `check` after such an update.
 
@@ -164,7 +178,7 @@ Run:
 ./scripts/sync-from-live.sh
 ```
 
-The sync reads the active local setup. It refreshes the ten live agent definitions, `AGENTS.md` (without lines about this Mac or tools the repository does not ship), `APPEND_SYSTEM.md`, model data, the local extensions, the tools in `bin/`, the local skills, the docs that agents read by path, the skill lock, and skill links. In agent files it replaces local package checkouts with their git packages, removes the extensions listed under `notShippedExtensions` in `scripts/ship-lists.json` (herdr, Moshi, request telemetry, lane watcher, child ledger, the TUI wrappers and others, each with its reason), and moves personal model routes to retained providers. Any other local extension in an agent stops the sync with its path. It also removes private repository issue references, owner report paths, Markdown list items about the host secret store, and code comment lines that name a checkout on the owner's machine, in every shipped folder. Every list of shipped and left-out items lives in `scripts/ship-lists.json`; the sync, the normalizer, the checks, setup and the smoke test read it. The tests `scripts/wt-test.ts`, `scripts/worktrees-test.ts`, `scripts/env-wrap-test.ts`, `scripts/pi-tps-test.ts`, `scripts/pibg-test.ts`, `scripts/ralph-lane-test.ts`, and `scripts/review-lint-test.ts` are copies of the live tests that the sync does not touch; `scripts/pibg-test.ts` retries its folder cleanup, because a job's exit monitor can still write while the folder is removed. It then reapplies the exact package list and the provider and model policy. It never changes installed live files. It does not change `skill-adaptations/`.
+The sync reads the active local setup. It refreshes the ten live agent definitions, `AGENTS.md` (without lines about this Mac or tools the repository does not ship), `APPEND_SYSTEM.md`, model data, the local extensions, the tools in `bin/`, the local skills, the docs that agents read by path, the skill lock, and skill links. In agent files it replaces local package checkouts with their git packages, removes the extensions listed under `notShippedExtensions` in `scripts/ship-lists.json` (herdr, Moshi, request telemetry, lane watcher, child ledger, the TUI wrappers and others, each with its reason), and moves personal model routes to retained providers. Any other local extension in an agent stops the sync with its path. It also removes private repository issue references, owner report paths, Markdown list items about the host secret store, and code comment lines that name a checkout on the owner's machine, in every shipped folder. Every list of shipped and left-out items lives in `scripts/ship-lists.json`; the sync, the normalizer, the checks, setup and the smoke test read it. The tests `scripts/wt-test.ts`, `scripts/worktrees-test.ts`, `scripts/env-wrap-test.ts`, `scripts/pi-tps-test.ts`, `scripts/pibg-test.ts`, `scripts/ralph-lane-test.ts`, and `scripts/review-lint-test.ts` are copies of the live tests that the sync does not touch; `scripts/pibg-test.ts` retries its folder cleanup, because a job's exit monitor can still write while the folder is removed. It then reapplies the exact package list and the provider and model policy. It never changes installed live files. It changes `skill-adaptations/` only through `pull`, for an adaptation marked `syncFromLive` (`research`, see "Local skill adaptations").
 
 The pi-pstack skills restore from `FasalZein/pstack-skills`, a mirror of the `skills/` folder of `FasalZein/pi-pstack` with its licence. The sync points those lock entries at the mirror's current commit, and it fails when a live skill differs from the mirror. Then republish the mirror and sync again:
 
@@ -187,6 +201,6 @@ Run:
 npm run verify
 ```
 
-Verification runs the secret scan, checks package and model policy, checks agent routes, skills, and the `~/.pi/agent` paths that agents name, runs the skill adaptation tests, `scripts/skill-gate-test.ts`, and the worktree and env-wrap tests, and runs setup in an isolated home directory. The smoke test disables package, skill, and dependency network work.
+Verification runs the secret scan, checks that every Python file compiles and every importable module imports under macOS's `/usr/bin/python3` (3.9; `scripts/python-compat-check.py`, `PYTHON_COMPAT` names another interpreter), checks package and model policy, checks agent routes, skills, and the `~/.pi/agent` paths that agents name, runs the skill adaptation tests, `scripts/skill-gate-test.ts`, and the worktree and env-wrap tests, and runs setup in an isolated home directory. The smoke test disables package, skill, and dependency network work.
 
 The last step, `scripts/check-sources.py`, needs network. It checks that every source in the skill lock and every package in `settings.json` can be read without credentials, as on a colleague's machine: an anonymous `git ls-remote` for GitHub sources (including a pinned ref), and an HTTP request for other skill sources and npm packages.

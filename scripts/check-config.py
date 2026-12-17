@@ -2,12 +2,16 @@
 # pyright: reportAny=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnusedCallResult=false
 """Check the portable Pi configuration policy."""
 
+import importlib
 import json
 import os
 import re
 from pathlib import Path
 
 import private_names
+import privacy_scan
+
+skill_adaptations = importlib.import_module("skill-adaptations")
 from model_policy import RETAINED_PROVIDERS, agent_model_allowed, model_allowed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -253,9 +257,6 @@ if bin_entries != set(BIN_FILES):
 for name in (name for name in BIN_FILES if not name.endswith((".sh", ".ts"))):
     if not os.access(ROOT / "bin" / name, os.X_OK):
         fail(f"bin/{name} must be executable")
-HOST_ONLY_TOOL_TEXT = ("deadbolt", "Deadbolt", "1Password", "2password", "op://", "/Users/", "darwin-rebuild")
-# An owner report path (a .md file under ~/.pi/artifacts) means nothing on another machine.
-OWNER_REPORT = re.compile(r"~/\.pi/artifacts/[^\s()`'\"]+\.md")
 agent_path_entries = {path.name for path in (ROOT / "agent-path").iterdir()}
 if agent_path_entries != set(LISTS["agentPathFiles"]):
     fail(f"agent-path has unexpected entries: {sorted(agent_path_entries)}")
@@ -263,37 +264,27 @@ for name in agent_path_entries:
     if not os.access(ROOT / "agent-path" / name, os.X_OK):
         fail(f"agent-path/{name} must be executable")
 # Every shipped folder, not only the code: host-only names and owner report paths mean nothing elsewhere
-# and can identify the owner. Vendored skills are covered too.
-SHIPPED_TEXT_DIRS = ["bin", "extensions", "agent-path", "agent-scripts", "agents", "docs", "templates", "themes", "oxlint", "skills"]
+# and can identify the owner. Vendored skills and the skill adaptations (live text the sync pulls) are covered too.
+# The rules live in scripts/privacy_scan.py, which the sync's pull uses as well.
+SHIPPED_TEXT_DIRS = ["bin", "extensions", "agent-path", "agent-scripts", "agents", "docs", "templates", "themes", "oxlint", "skills", "skill-adaptations"]
 shipped_code = [
     *(ROOT / name for name in ("AGENTS.md", "APPEND_SYSTEM.md", "REALTIME-SYSTEM-PROMPT.md")),
     *(path for folder in SHIPPED_TEXT_DIRS for path in sorted((ROOT / folder).rglob("*")) if path.is_file() and not path.is_symlink()),
 ]
-HOST_ONLY_TOOL_TEXT += ("/home/",)
-# A record id in a URL (a regulator register entry, an account page) can identify a firm or a person.
-RECORD_ID_URL = re.compile(r"https?://[^\s\"'`)]+[?&]id=[A-Za-z0-9]{8,}")
-# A checkout on the machine the sync ran on.
-LOCAL_CHECKOUT = re.compile(r"~/Dev/|\$HOME/Dev/")
 for path in shipped_code:
     try:
         text = path.read_text()
     except UnicodeDecodeError:
         continue
     relative = path.relative_to(ROOT)
-    for phrase in HOST_ONLY_TOOL_TEXT:
-        if phrase in text:
-            fail(f"{relative} names a host-only item: {phrase!r}")
-    for report in OWNER_REPORT.findall(text):
-        fail(f"{relative} cites an owner report path: {report}")
-    if RECORD_ID_URL.search(text):
-        fail(f"{relative} has a URL with a record id")
+    # Private names are checked over every repository file below.
+    for problem in privacy_scan.problems(text, relative.as_posix(), private=False):
+        fail(problem)
     # proto-serve shares on Tailscale and pushes to a phone by default; a fresh machine has neither.
     if relative.parts[0] == "agents" and re.search(r"proto-serve start [^`]*`", text):
         for call in re.findall(r"proto-serve start [^`]*`", text):
             if "--no-share --no-push" not in call:
                 fail(f"{relative} calls proto-serve start without --no-share --no-push")
-    if path.suffix == ".md" and LOCAL_CHECKOUT.search(text):
-        fail(f"{relative} names a local checkout path (~/Dev/...)")
 # Private project names (scripts/private_names.py) in any repository text file.
 for path in private_names.text_files([ROOT]):
     for digest in private_names.hits(path):
@@ -363,6 +354,16 @@ for skill, record in adaptation_manifest.get("skills", {}).items():
         fail(f"skill adaptation {skill} has no pinned commit in the skill lock")
     if locked.get("skillFolderHash") != record.get("upstreamSkillFolderHash"):
         fail(f"skill adaptation {skill} upstreamSkillFolderHash does not match the locked skillFolderHash")
+    if not isinstance(record.get("syncFromLive", False), bool):
+        fail(f"skill adaptation {skill} syncFromLive must be true or false")
+    # The adaptations publish third-party text; its licence ships beside it (skill-adaptations/licenses/).
+    if not (adaptations / "licenses" / (record.get("source", "").replace("/", "-") + ".LICENSE")).is_file():
+        fail(f"skill adaptation {skill} has no licence file for {record.get('source')} in skill-adaptations/licenses/")
+    # The sync checks a live folder against the pinned upstream folder, so the repository keeps all of it.
+    if record.get("syncFromLive"):
+        upstream_folder = adaptations / "upstream" / skill
+        if not upstream_folder.is_dir() or skill_adaptations.tree_id(skill_adaptations.folder_entries(upstream_folder)) != record.get("upstreamSkillFolderHash"):
+            fail(f"skill adaptation {skill} upstream folder does not hash to upstreamSkillFolderHash")
     if symlink_manifest.get("links", {}).get(skill) != f"../../../.agents/skills/{skill}":
         fail(f"skill adaptation {skill} must stay a link to the shared skill store")
     for name in record.get("files", []):
