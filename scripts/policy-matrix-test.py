@@ -600,7 +600,7 @@ for relative in ("to-spec/SKILL.md", "setup-matt-pocock-skills/issue-tracker-git
         lambda root, relative=relative: revert_adaptation(root, relative),
         "contradicts the repository specification policy",
     )
-for relative in ("to-tickets/SKILL.md", "setup-matt-pocock-skills/SKILL.md"):
+for relative in ("to-tickets/SKILL.md", "setup-matt-pocock-skills/SKILL.md", "research/SKILL.md"):
     expect_rejection(
         f"upstream {relative} restored as adapted",
         lambda root, relative=relative: revert_adaptation(root, relative),
@@ -613,6 +613,23 @@ def unlink_adapted_skill(root: Path) -> None:
 
 
 expect_rejection("Pi-only adapted skill copy", unlink_adapted_skill, "skill adaptation to-spec must stay a link to the shared skill store")
+expect_rejection(
+    "live-sourced adaptation names an owner path",
+    lambda root: (root / "skill-adaptations/adapted/research/SKILL.md").write_text(
+        (root / "skill-adaptations/adapted/research/SKILL.md").read_text() + "\nNotes: ~/Dev/private/notes.md\n"
+    ),
+    "skill adaptation research/SKILL.md names an owner path",
+)
+expect_rejection(
+    "unknown adaptation source",
+    lambda root: update_json(root / "skill-adaptations/manifest.json", lambda value: value["skills"]["research"].update({"adaptedSource": "elsewhere"})),
+    "skill adaptation research adaptedSource must be repository or live",
+)
+expect_rejection(
+    "marker removed from a repository-sourced adaptation",
+    lambda root: update_json(root / "skill-adaptations/manifest.json", lambda value: value["skills"]["research"].pop("adaptedSource")),
+    "skill adaptation research/SKILL.md must state its local adaptation",
+)
 
 
 def mismatch_adaptation_hash(root: Path) -> None:

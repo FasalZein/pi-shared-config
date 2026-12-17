@@ -363,6 +363,8 @@ for skill, record in adaptation_manifest.get("skills", {}).items():
         fail(f"skill adaptation {skill} has no pinned commit in the skill lock")
     if locked.get("skillFolderHash") != record.get("upstreamSkillFolderHash"):
         fail(f"skill adaptation {skill} upstreamSkillFolderHash does not match the locked skillFolderHash")
+    if record.get("adaptedSource", "repository") not in ("repository", "live"):
+        fail(f"skill adaptation {skill} adaptedSource must be repository or live")
     if symlink_manifest.get("links", {}).get(skill) != f"../../../.agents/skills/{skill}":
         fail(f"skill adaptation {skill} must stay a link to the shared skill store")
     for name in record.get("files", []):
@@ -373,7 +375,13 @@ for skill, record in adaptation_manifest.get("skills", {}).items():
             continue
         if upstream_file.read_bytes() == adapted_file.read_bytes():
             fail(f"skill adaptation {skill}/{name} has no local change")
-        if name == "SKILL.md" and "Local adaptation from pi-shared-config" not in adapted_file.read_text():
+        # A live-sourced adaptation ships the owner's live copy byte for byte, so it carries no marker line;
+        # it must not name an owner path, because nothing rewrites it.
+        if record.get("adaptedSource") == "live":
+            named = [word for word in (str(Path.home()) + "/", "~/Dev/", "~/.pi/artifacts/") if word in adapted_file.read_text()]
+            if named:
+                fail(f"skill adaptation {skill}/{name} names an owner path: {named}")
+        elif name == "SKILL.md" and "Local adaptation from pi-shared-config" not in adapted_file.read_text():
             fail(f"skill adaptation {skill}/{name} must state its local adaptation")
     for name in record.get("priorAdapted", []):
         prior_file = adaptations / "prior-adapted" / skill / name

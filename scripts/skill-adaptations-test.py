@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise apply, reapply, drift rejection, and rollback for skill adaptations."""
+"""Exercise apply, reapply, drift rejection, rollback, and the live pull for skill adaptations."""
 
 import json
 import os
@@ -141,7 +141,93 @@ def test_prior_adapted_copy_with_local_edit_is_drift(root: Path) -> None:
     assert snapshot(store) == before, "edited prior adapted copy was overwritten"
 
 
+LIVE_SOURCED = [skill for skill, record in MANIFEST["skills"].items() if record.get("adaptedSource") == "live"]
+
+
+def pull_root(root: Path) -> Path:
+    """A copy of the tool and skill-adaptations/, because pull writes into the repository it runs from."""
+    copy = root / "repo"
+    (copy / "scripts").mkdir(parents=True)
+    shutil.copyfile(TOOL, copy / "scripts/skill-adaptations.py")
+    shutil.copytree(ROOT / "skill-adaptations", copy / "skill-adaptations")
+    return copy
+
+
+def run_pull(copy: Path, store: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["python3", str(copy / "scripts/skill-adaptations.py"), "pull", "--store", str(store)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def test_research_is_live_sourced_and_adapted_on_a_fresh_store(root: Path) -> None:
+    assert "research" in LIVE_SOURCED, "research is not a live-sourced adaptation"
+    store = fresh_store(root)
+    assert (store / "research/SKILL.md").read_bytes() == (UPSTREAM / "research/SKILL.md").read_bytes()
+    assert run("apply", store).returncode == 0
+    assert (store / "research/SKILL.md").read_bytes() == (ADAPTED / "research/SKILL.md").read_bytes()
+    assert b"web check <report>" in (store / "research/SKILL.md").read_bytes()
+
+
+def test_pull_picks_up_a_live_edit_and_keeps_the_prior_copy(root: Path) -> None:
+    copy = pull_root(root)
+    store = fresh_store(root)
+    assert run("apply", store).returncode == 0
+    unchanged = run_pull(copy, store)
+    assert unchanged.returncode == 0 and "pulled from live: 0" in unchanged.stdout, unchanged.stdout + unchanged.stderr
+    old = (ADAPTED / "research/SKILL.md").read_bytes()
+    edited = old + b"\nA later live edit.\n"
+    (store / "research/SKILL.md").write_bytes(edited)
+    result = run_pull(copy, store)
+    assert result.returncode == 0, result.stderr
+    assert (copy / "skill-adaptations/adapted/research/SKILL.md").read_bytes() == edited
+    assert (copy / "skill-adaptations/prior-adapted/research/SKILL.md").read_bytes() == old
+    manifest = json.loads((copy / "skill-adaptations/manifest.json").read_text())
+    assert manifest["skills"]["research"]["priorAdapted"] == ["SKILL.md"]
+    # Repository-sourced adaptations are never pulled.
+    for skill, name in FILES:
+        if skill not in LIVE_SOURCED:
+            assert (copy / "skill-adaptations/adapted" / skill / name).read_bytes() == (ADAPTED / skill / name).read_bytes()
+    # A machine that still has the previous adapted copy is upgraded by apply.
+    other = root / "other"
+    other_store = fresh_store(other)
+    shutil.copyfile(ADAPTED / "research/SKILL.md", other_store / "research/SKILL.md")
+    applied = subprocess.run(
+        ["python3", str(copy / "scripts/skill-adaptations.py"), "apply", "--store", str(other_store)],
+        text=True, capture_output=True, check=False,
+    )
+    assert applied.returncode == 0, applied.stderr
+    assert (other_store / "research/SKILL.md").read_bytes() == edited
+
+
+def test_pull_refuses_an_upstream_or_owner_path_copy_without_writes(root: Path) -> None:
+    copy = pull_root(root)
+    store = fresh_store(root)
+    before = {str(p.relative_to(copy)): p.read_bytes() for p in sorted(copy.rglob("*")) if p.is_file()}
+    result = run_pull(copy, store)
+    assert result.returncode == 1 and "equals the upstream copy" in result.stderr, result.stderr
+    (store / "research/SKILL.md").write_bytes(b"---\nname: research\n---\nSee ~/Dev/private/notes.md\n")
+    result = run_pull(copy, store)
+    assert result.returncode == 1 and "names an owner path" in result.stderr, result.stderr
+    after = {str(p.relative_to(copy)): p.read_bytes() for p in sorted(copy.rglob("*")) if p.is_file()}
+    assert after == before, "a refused pull wrote files"
+
+
+def test_pull_keeps_the_repository_copy_when_the_skill_is_absent(root: Path) -> None:
+    copy = pull_root(root)
+    store = root / "empty-store"
+    store.mkdir()
+    result = run_pull(copy, store)
+    assert result.returncode == 0 and "kept research: not installed" in result.stdout, result.stdout + result.stderr
+
+
 TESTS = [
+    test_research_is_live_sourced_and_adapted_on_a_fresh_store,
+    test_pull_picks_up_a_live_edit_and_keeps_the_prior_copy,
+    test_pull_refuses_an_upstream_or_owner_path_copy_without_writes,
+    test_pull_keeps_the_repository_copy_when_the_skill_is_absent,
     test_prior_adapted_copy_is_upgraded,
     test_prior_adapted_copy_with_local_edit_is_drift,
     test_apply_fresh_store_and_reapply,
